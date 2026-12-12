@@ -1648,7 +1648,12 @@
       "project": "Project",
       "runOn": "Run on",
       "agent": "Agent",
-      "addProject": "Add project…"
+      "addProject": "Add project…",
+      "searchProjects": "Search projects",
+      "searchHosts": "Search hosts"
+    },
+    "pickerListDrawer": {
+      "noMatches": "No matches"
     },
     "newWorktreeProjectTargetFields": {
       "project": "Project",
