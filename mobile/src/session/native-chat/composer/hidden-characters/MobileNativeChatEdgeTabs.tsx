@@ -10,18 +10,23 @@ import { queuedMessageStylesSheet } from '../../input/queued-messages/mobile-nat
 import { MobileNativeChatQuoteTab, quoteTabStylesSheet } from '../quotes/MobileNativeChatQuoteTab'
 import type { MobileNativeChatHiddenCharacters } from './use-mobile-native-chat-hidden-characters'
 import { hiddenCharacterRemovalNotice } from '../../../../../../src/shared/text/prompt-hidden-characters'
+import { MobileNativeChatQuickPromptsBar } from '../../quick-prompts/MobileNativeChatQuickPromptsBar'
 
 /** The composer's top-edge tabs about text added from outside: the selected-reply quote offer and
  *  what hidden characters left the draft. */
 export function MobileNativeChatEdgeTabs({
   value,
   onChangeText,
+  onSend,
+  canQuickSend = false,
   fieldRef,
   hidden,
   editSession
 }: {
   value: string
   onChangeText: (text: string) => void
+  onSend?: (text: string) => Promise<boolean>
+  canQuickSend?: boolean
   fieldRef: RefObject<TextInputInstance | null>
   hidden: MobileNativeChatHiddenCharacters
   /** A queued message being edited offers no quote. */
@@ -33,6 +38,12 @@ export function MobileNativeChatEdgeTabs({
   const t = useMobileTranslation()
   return (
     <>
+      {onSend ? (
+        <MobileNativeChatQuickPromptsBar
+          {...{ value, onChangeText, onSend, fieldRef, editSession }}
+          canSend={canQuickSend}
+        />
+      ) : null}
       {editSession ? null : (
         <MobileNativeChatQuoteTab
           value={value}

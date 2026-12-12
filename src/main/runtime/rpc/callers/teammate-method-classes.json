@@ -1238,6 +1238,7 @@
     "session.tabs.reopenClosed",
     "settings.get",
     "settings.getAgentLaunch",
+    "settings.getQuickPrompts",
     "settings.getTerminalQuickCommands",
     "settings.mutateAgentLaunch",
     "settings.mutateNativeChatSessionOptions",
@@ -2021,6 +2022,7 @@
       "orchestration.sessionWorkers",
       "settings.get",
       "settings.getAgentLaunch",
+      "settings.getQuickPrompts",
       "settings.getTerminalQuickCommands",
       "ui.get",
       "workspacePorts.probePage"

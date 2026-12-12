@@ -2409,6 +2409,7 @@ export const RPC_PARAMS_BY_METHOD = {
   'session.tabs.updatePaneLayout': UpdatePaneLayout,
   'settings.get': null,
   'settings.getAgentLaunch': null,
+  'settings.getQuickPrompts': null,
   'settings.getTerminalQuickCommands': null,
   'settings.mutateAgentLaunch': AgentLaunchSettingsMutation,
   'settings.mutateNativeChatSessionOptions': NativeChatSessionOptionsMutation,

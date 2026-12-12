@@ -253,12 +253,7 @@ export function MobileNativeChatComposer({
   ) : null
   const dictationFailed = useMobileNativeChatDictationFailed()
   const composerIdle =
-    !editSession &&
-    value === '' &&
-    attachmentCount === 0 &&
-    !isAttaching &&
-    !micLive &&
-    menu.rows.length === 0
+    !editSession && !value && !attachmentCount && !isAttaching && !micLive && menu.rows.length === 0
   // Idle and empty, the composer is one pill; focus, a draft, an attachment, an open picker or a context warning keeps it whole.
   const collapsed =
     composerIdle &&
@@ -271,10 +266,9 @@ export function MobileNativeChatComposer({
     goal.placeholder ?? placeholder ?? t('chat.composer.askAnything', 'Ask anything')
   const followUp = goal.sendFollowUp(sendFollowUp)
   const headChord = goal.holdsFollowUp ? undefined : steerHead
+  const canQuickSend = !disabled && !offline && !sendDisabled
   const composerPromptSuggestion =
-    composerIdle && !disabled && !offline && !sendDisabled && !sending && !goal.chip && !stop
-      ? promptSuggestion
-      : null
+    composerIdle && canQuickSend && !sending && !goal.chip && !stop ? promptSuggestion : null
   const content = (
     <View ref={groupRef} testID="native-chat-composer-group">
       <MobileNativeChatComposerSuggestions
@@ -288,7 +282,9 @@ export function MobileNativeChatComposer({
         {editSession ? null : <MobileNativeChatMcpTray panel={structured?.mcpPanel} />}
         {orca.usageSheet}
         {goal.strip}
-        <MobileNativeChatEdgeTabs {...{ value, onChangeText, fieldRef, hidden, editSession }} />
+        <MobileNativeChatEdgeTabs
+          {...{ value, onChangeText, onSend, canQuickSend, fieldRef, hidden, editSession }}
+        />
         <Animated.View style={[styles.bar, collapse.frame]} testID="native-chat-composer">
           <View
             style={[styles.barContent, collapsed && styles.barContentPill]}

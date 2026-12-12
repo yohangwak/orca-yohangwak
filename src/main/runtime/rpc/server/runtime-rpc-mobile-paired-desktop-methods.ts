@@ -91,6 +91,7 @@ export const PAIRED_DESKTOP_METHODS = [
   'github.project.workItemDetailsBySlug',
   // User preferences live on the Mac; the phone's settings screens mirror the desktop's.
   'settings.get',
+  'settings.getQuickPrompts',
   'settings.getTerminalQuickCommands',
   'settings.mutateNativeChatSessionOptions',
   'settings.update',

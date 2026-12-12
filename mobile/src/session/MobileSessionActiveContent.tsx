@@ -16,6 +16,7 @@ import { MobileNativeChatOverlay } from './native-chat/MobileNativeChatOverlayVi
 import { useMobileSessionNativeChatHostOutage } from './native-chat/status/mobile-native-chat-host-outage'
 import { MobileAgentMessageProvider } from './native-chat/transcript/agent-messages/MobileAgentMessageProvider'
 import { MobileNativeChatForkProvider } from './MobileNativeChatForkProvider'
+import { MobileNativeChatQuickPromptsProvider } from './native-chat/quick-prompts/mobile-quick-prompts-context'
 import { useMobileAgentMessageNavigation } from './use-mobile-agent-message-navigation'
 import { MobileNativeChatDictationPreviewContext } from './native-chat/composer/dictation/mobile-native-chat-dictation-preview-context'
 import { resolveMobileNativeChatSessionId } from './native-chat/conversation/mobile-native-chat-eligibility'
@@ -335,46 +336,48 @@ export function MobileSessionActiveContent(props: {
             scopeKey={nativeChatImageSource}
           >
             <MobileNativeChatForkProvider controller={controller}>
-              <MobileBotCardHostProvider {...{ client, hostId, executionHost, hostTitle }}>
-                <MobileSessionBotIdentity controller={controller}>
-                  <MobileNativeChatOverlay
-                    controller={nativeChatController}
-                    imageSource={nativeChatImageSource}
-                    hostId={hostId}
-                    executionHost={executionHost}
-                    worktreePath={controller.worktreePath}
-                    worktreeHostId={controller.worktreeHostId}
-                    connState={controller.connState}
-                    activeSessionTabId={controller.activeSessionTab?.id}
-                    onOpenFile={handleNativeChatFileTap}
-                    images={nativeChatImages}
-                    structuredComposer={nativeChatStructuredComposer}
-                    onMicPress={dictationEnabled ? handleDictationToggle : undefined}
-                    micActive={dictation.isStarting || dictation.isRecording}
-                    micStarting={dictation.isStarting}
-                    micProcessing={dictation.isProcessing}
-                    dictationMode={dictationMode}
-                    onMicPressIn={handleDictationPressIn}
-                    onMicPressOut={handleDictationPressOut}
-                    inputLockReason={nativeChatOverlayInputLockReason}
-                    sendErrorMessage={nativeChatSendError.message}
-                    onClearSendError={nativeChatSendError.clear}
-                    sendSurfaceId={controller.nativeChatScopeKey ?? ''}
-                    sessionId={resolveMobileNativeChatSessionId(controller.activeSessionTab)}
-                    getSendCompletionGeneration={controller.getSendCompletionGeneration}
-                    keyboardInset={keyboardLift}
-                    // A workspace routed to another server stops with that server, whose name the phone lacks.
-                    hostName={executionHost === undefined && hostProfile ? hostTitle : null}
-                    onOpenUrlInOrca={openUrlInOrca}
-                    linkOpenMode={controller.linkOpenMode}
-                    hostOutage={nativeChatHostOutage}
-                    onRunInTerminal={nativeChatTerminalRunner(controller)}
-                    onOpenAccounts={chatAccounts.openAccounts}
-                    accountSignIn={chatAccounts.accountSignIn}
-                    onToast={controller.showToast}
-                  />
-                </MobileSessionBotIdentity>
-              </MobileBotCardHostProvider>
+              <MobileNativeChatQuickPromptsProvider controller={controller}>
+                <MobileBotCardHostProvider {...{ client, hostId, executionHost, hostTitle }}>
+                  <MobileSessionBotIdentity controller={controller}>
+                    <MobileNativeChatOverlay
+                      controller={nativeChatController}
+                      imageSource={nativeChatImageSource}
+                      hostId={hostId}
+                      executionHost={executionHost}
+                      worktreePath={controller.worktreePath}
+                      worktreeHostId={controller.worktreeHostId}
+                      connState={controller.connState}
+                      activeSessionTabId={controller.activeSessionTab?.id}
+                      onOpenFile={handleNativeChatFileTap}
+                      images={nativeChatImages}
+                      structuredComposer={nativeChatStructuredComposer}
+                      onMicPress={dictationEnabled ? handleDictationToggle : undefined}
+                      micActive={dictation.isStarting || dictation.isRecording}
+                      micStarting={dictation.isStarting}
+                      micProcessing={dictation.isProcessing}
+                      dictationMode={dictationMode}
+                      onMicPressIn={handleDictationPressIn}
+                      onMicPressOut={handleDictationPressOut}
+                      inputLockReason={nativeChatOverlayInputLockReason}
+                      sendErrorMessage={nativeChatSendError.message}
+                      onClearSendError={nativeChatSendError.clear}
+                      sendSurfaceId={controller.nativeChatScopeKey ?? ''}
+                      sessionId={resolveMobileNativeChatSessionId(controller.activeSessionTab)}
+                      getSendCompletionGeneration={controller.getSendCompletionGeneration}
+                      keyboardInset={keyboardLift}
+                      // A workspace routed to another server stops with that server, whose name the phone lacks.
+                      hostName={executionHost === undefined && hostProfile ? hostTitle : null}
+                      onOpenUrlInOrca={openUrlInOrca}
+                      linkOpenMode={controller.linkOpenMode}
+                      hostOutage={nativeChatHostOutage}
+                      onRunInTerminal={nativeChatTerminalRunner(controller)}
+                      onOpenAccounts={chatAccounts.openAccounts}
+                      accountSignIn={chatAccounts.accountSignIn}
+                      onToast={controller.showToast}
+                    />
+                  </MobileSessionBotIdentity>
+                </MobileBotCardHostProvider>
+              </MobileNativeChatQuickPromptsProvider>
             </MobileNativeChatForkProvider>
           </MobileAgentMessageProvider>
         </MobileNativeChatDictationPreviewContext.Provider>

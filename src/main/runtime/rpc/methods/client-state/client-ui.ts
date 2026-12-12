@@ -37,6 +37,7 @@ import {
   assertTerminalQuickCommandMutationReadableForClient,
   projectTerminalQuickCommandsForClient
 } from '../terminal/terminal-quick-command-client-capabilities'
+import { readQuickPromptsForMobile } from './quick-prompts-read'
 
 function uiForCaller(
   state: PersistedUIState,
@@ -153,6 +154,13 @@ export const CLIENT_UI_METHODS = [
         ...(botsBlockedByTeam() ? { botsBlockedByTeam: true } : {})
       }
     }
+  }),
+  defineMethod({
+    name: 'settings.getQuickPrompts',
+    permission: 'workspace',
+    share: 'not-shared',
+    params: null,
+    handler: () => readQuickPromptsForMobile()
   }),
   defineMethod({
     name: 'settings.getTerminalQuickCommands',
