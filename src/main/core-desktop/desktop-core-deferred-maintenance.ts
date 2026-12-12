@@ -141,3 +141,36 @@ export function scheduleDeferredMaintenance(
     })
   }
 }
+
+export function registerDeferredBackgroundSyncs(deps: {
+  store: Store
+  homePath: string
+  isQuitting: () => boolean
+  registerCleanup: (cleanup: () => void) => void
+  providerMaintenanceReady: Promise<void>
+}): void {
+  const { store, homePath, isQuitting, registerCleanup, providerMaintenanceReady } = deps
+  void providerMaintenanceReady.then(async () => {
+    const [{ startCodexStateDbBackfillRecoveryInBackground }, { getOrcaManagedCodexHomePath }] =
+      await Promise.all([
+        import('../codex/history/index/codex-state-db-backfill-recovery'),
+        import('../codex/configuration/homes/codex-home-paths')
+      ])
+    startCodexStateDbBackfillRecoveryInBackground(getOrcaManagedCodexHomePath())
+  })
+  // Grok's, Cursor's and Droid's own MCP files follow the host list.
+  void providerMaintenanceReady.then(async () => {
+    const { startMcpAgentFileSync } = await import('../mcp-servers/agent-files/mcp-agent-file-sync')
+    registerCleanup(startMcpAgentFileSync())
+  })
+  if (process.platform === 'linux') {
+    void providerMaintenanceReady
+      .then(() => (isQuitting() ? null : import('../theme/external-palette-watcher')))
+      .then((mod) => {
+        if (mod && !isQuitting()) {
+          const { dispose } = mod.startLinuxExternalPaletteWatcher(store, { home: homePath })
+          registerCleanup(dispose)
+        }
+      })
+  }
+}

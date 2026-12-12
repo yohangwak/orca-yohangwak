@@ -31,9 +31,11 @@ import {
 } from '../startup/runtime-startup/main-process-runtime-service'
 import { createRuntimeAutomationService } from '../automations/runtime-automation-service'
 import { createRendererShutdownCheckpointService } from './renderer-shutdown-checkpoint-service'
+import { startProjectOrderFileSync } from '../project-order-file/project-order-file-sync'
 import { initializeMainProcessPlugins } from '../startup/plugin-startup/main-process-plugins'
 import { prepareWorktreeRemovalsForStore } from '../workspaces/removal/worktree-removal-records-load'
 import {
+  registerDeferredBackgroundSyncs,
   registerDeferredDesktopCoreServices,
   scheduleDeferredMaintenance,
   WORKTREE_TRASH_SWEEP_FALLBACK_MS
@@ -235,6 +237,13 @@ export async function composeDesktopCore(
     // Converted only by the desktop quit.
     runtime.allowOrchestrationDbConversion()
   }
+  core.projectOrderFileSync = await startProjectOrderFileSync(
+    {
+      homePath: paths.home,
+      onCanonicalOrderChanged: () => runtime.notifyReposChangedForRemoteClients()
+    },
+    deps.registerCleanup
+  )
   core.rendererCheckpoint = createRendererShutdownCheckpointService(
     store,
     (session) => runtime.quitResumeRecordsFor(session),
@@ -274,29 +283,13 @@ export async function composeDesktopCore(
   )
   scheduleDeferredMaintenance(runtime, store, deps, () => releaseProviderMaintenance())
   native.startThemeAndSpeech(WORKTREE_TRASH_SWEEP_FALLBACK_MS)
-  void providerMaintenanceReady.then(async () => {
-    const [{ startCodexStateDbBackfillRecoveryInBackground }, { getOrcaManagedCodexHomePath }] =
-      await Promise.all([
-        import('../codex/history/index/codex-state-db-backfill-recovery'),
-        import('../codex/configuration/homes/codex-home-paths')
-      ])
-    startCodexStateDbBackfillRecoveryInBackground(getOrcaManagedCodexHomePath())
+  registerDeferredBackgroundSyncs({
+    store,
+    homePath: paths.home,
+    isQuitting: native.isQuitting,
+    registerCleanup: deps.registerCleanup,
+    providerMaintenanceReady
   })
-  // Grok's, Cursor's and Droid's own MCP files follow the host list.
-  void providerMaintenanceReady.then(async () => {
-    const { startMcpAgentFileSync } = await import('../mcp-servers/agent-files/mcp-agent-file-sync')
-    deps.registerCleanup(startMcpAgentFileSync())
-  })
-  if (process.platform === 'linux') {
-    void providerMaintenanceReady
-      .then(() => (native.isQuitting() ? null : import('../theme/external-palette-watcher')))
-      .then((mod) => {
-        if (mod && !native.isQuitting()) {
-          const { dispose } = mod.startLinuxExternalPaletteWatcher(store, { home: paths.home })
-          deps.registerCleanup(dispose)
-        }
-      })
-  }
   // Register launch reconciliation now; defer background probes and scratch cleanup until first paint.
   startCodexHooks({
     startAfter: providerMaintenanceReady,

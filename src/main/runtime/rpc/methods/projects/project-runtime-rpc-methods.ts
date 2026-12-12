@@ -1,4 +1,6 @@
-import { defineMethod } from '../../core'
+import { defineMethod, notShared } from '../../core'
+import { recordCanonicalOrderIfApplied } from '../../../../project-order-file/active-canonical-project-order'
+import { RepoReorder } from '../../../../../shared/rpc-contract/projects/repo-params'
 import { ownerOnly } from '../bots-caller-gates'
 import { refuseWindowsDriveGitMembers } from '../../../repositories/windows-drive-folder-exemption'
 import { projectRepoResultVisibilityForClient } from '../../workspace-client-views/repo-visibility-projection'
@@ -169,5 +171,15 @@ export const PROJECT_RUNTIME_METHODS = [
         fresh: params.fresh
       })
     }
+  }),
+  defineMethod({
+    name: 'repo.reorder',
+    ...notShared('workspace'),
+    params: RepoReorder,
+    handler: (params, { runtime }) =>
+      recordCanonicalOrderIfApplied(
+        runtime.reorderRepos(params.orderedIds),
+        params.canonicalOrderedKeys
+      )
   })
 ]

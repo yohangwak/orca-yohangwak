@@ -6,6 +6,7 @@ import {
 } from '../../../../shared/sidebar-list/catalog/sidebar-project-catalog'
 import { savedWorkspaceCatalog } from '../../../persistence/profile-save-domains'
 import { wslMoveFenceVersion } from '../../../persistence/moving-wsl-projects/quiescence/wsl-move-scope-guard'
+import { getActiveCanonicalProjectOrder } from '../../../project-order-file/active-canonical-project-order'
 import type { RuntimeStore } from '../../construction/runtime-store-contract'
 import {
   runtimeHiddenRetainedSourceTargetIds,
@@ -26,6 +27,7 @@ type OwnCatalogCacheEntry = {
   wslFenceVersion: number
   hiddenKey: string
   servers: readonly PairedServerCatalog[]
+  canonicalOrderRef: readonly string[]
   catalog: MobileProjectSectionCatalog | null
 }
 
@@ -50,7 +52,8 @@ export function readSidebarProjectCatalog(
       setups
     },
     servers,
-    store.getUI?.()
+    store.getUI?.(),
+    getActiveCanonicalProjectOrder()
   )
 }
 
@@ -80,6 +83,7 @@ export function readCachedSidebarProjectCatalog(
       wslFenceVersion: -1,
       hiddenKey: '',
       servers: EMPTY_SERVERS,
+      canonicalOrderRef: [],
       catalog: null
     }
     store.onStateWritten?.((domains, options) => {
@@ -99,12 +103,14 @@ export function readCachedSidebarProjectCatalog(
   const sameServers =
     entry.servers.length === servers.length &&
     entry.servers.every((server, index) => server === servers[index])
+  const canonicalOrderRef = getActiveCanonicalProjectOrder()
   if (
     entry.catalog !== null &&
     entry.cachedRevision === entry.revision &&
     entry.wslFenceVersion === wslFence &&
     entry.hiddenKey === hiddenKey &&
-    sameServers
+    sameServers &&
+    entry.canonicalOrderRef === canonicalOrderRef
   ) {
     return entry.catalog
   }
@@ -115,5 +121,6 @@ export function readCachedSidebarProjectCatalog(
   entry.wslFenceVersion = wslFence
   entry.hiddenKey = hiddenKey
   entry.servers = servers.length === 0 ? EMPTY_SERVERS : [...servers]
+  entry.canonicalOrderRef = canonicalOrderRef
   return catalog
 }
