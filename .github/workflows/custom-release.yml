@@ -29,7 +29,7 @@ jobs:
       base_version: ${{ steps.meta.outputs.base_version }}
       commit: ${{ steps.meta.outputs.commit }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           fetch-depth: 0
 
@@ -113,7 +113,7 @@ jobs:
       NODE_OPTIONS: --max-old-space-size=4096
       TrackFileAccess: 'false'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
 
@@ -182,14 +182,14 @@ jobs:
   build-macos:
     needs: prepare
     if: github.repository == 'yohangwak/orca-yohangwak'
-    runs-on: macos-14
+    runs-on: macos-15
     timeout-minutes: 60
     env:
       ORCA_BACKGROUND_LAUNCH: '1'
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
       NODE_OPTIONS: --max-old-space-size=4096
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
 
