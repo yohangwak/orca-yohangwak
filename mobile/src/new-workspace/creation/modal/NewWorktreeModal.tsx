@@ -2,7 +2,6 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Keyboard } from 'react-native'
 import { useDesktopDefaultWorktreeHost } from '../runtime/use-desktop-default-worktree-host'
 import { getComposerRepoWorktreeBranches } from '../../../../../src/shared/new-workspace/composer-branch-selection'
-import { getProjectIdentityKey } from '../../../../../src/shared/project/host-setup/project-host-setup-projection'
 import { shouldPreserveWorkspaceSourceOnRepoChange } from '../../../../../src/shared/new-workspace/workspace-source'
 import { useMobileTranslation } from '../../../i18n/use-mobile-translation'
 import type { SmartModeAvailabilityInput } from '../../source-selection/mobile-smart-source-modes'
@@ -28,10 +27,10 @@ import {
   type NewWorktreeModalProps
 } from '../forms/new-worktree-modal-types'
 import {
-  buildNewWorkspaceProjectOptions,
   buildNewWorkspaceRunTargetOptions,
   getNewWorkspaceRunTarget
 } from '../../source-selection/presentation/new-workspace-project-targets'
+import { useRecentProjectPickerItems } from './use-recent-project-picker-items'
 import { NewWorktreeFormSheet } from '../forms/NewWorktreeFormSheet'
 import { NewWorktreeModalDrawers } from './NewWorktreeModalDrawers'
 import { useNewWorkspaceAgentSelection } from '../runtime/use-new-workspace-agent-selection'
@@ -72,6 +71,7 @@ function NewWorktreeModalContent(props: NewWorktreeModalProps) {
     hostLabelById,
     existingWorktreePaths,
     existingWorktrees,
+    projectActivity,
     openExternalUrl,
     onCreated,
     onClose,
@@ -265,13 +265,14 @@ function NewWorktreeModalContent(props: NewWorktreeModalProps) {
       })),
     [hostRepos]
   )
-  const projectPickerItems = useMemo(
-    () => buildNewWorkspaceProjectOptions(repos, desktopDefaultHost.preferredProjectHostId, t),
-    [desktopDefaultHost.preferredProjectHostId, repos, t]
-  )
-  const selectedProjectId = selectedRepo ? getProjectIdentityKey(selectedRepo) : null
-  const selectedProject =
-    projectPickerItems.find((project) => project.id === selectedProjectId) ?? null
+  const { projectPickerItems, selectedProjectId, selectedProject } = useRecentProjectPickerItems({
+    repos,
+    selectedRepo,
+    preferredProjectHostId: desktopDefaultHost.preferredProjectHostId,
+    t,
+    projectDrawerOpen: navigation.drawerView === 'project',
+    projectActivity
+  })
   const runTargetPickerItems = useMemo(
     () =>
       buildNewWorkspaceRunTargetOptions(repos, selectedProjectId, t, hostPlatform, hostLabelById),

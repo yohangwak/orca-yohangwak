@@ -2,12 +2,14 @@ import type { Repo } from '../../../../../src/shared/repository/repo-types'
 import {
   canonicalExecutionHostId,
   getRepoExecutionHostId,
+  parseExecutionHostId,
   type ExecutionHostId
 } from '../../../../../src/shared/execution-host/execution-host'
 import {
   getProjectIdentityKey,
   getProjectProviderIdentity
 } from '../../../../../src/shared/project/host-setup/project-host-setup-projection'
+import { compareRecentRank } from '../../../../../src/shared/sidebar-list/sections/project-section-order'
 import { translate, type Translate } from '../../../i18n/mobile-i18n'
 import { getTranslatedHostContextLabel } from '../../../worktree/row-presentation/worktree-host-context-labels'
 
@@ -74,6 +76,74 @@ export function buildNewWorkspaceProjectOptions<TRepo extends WorkspaceRepo>(
         : '')
     return detail ? { ...option, detail } : option
   })
+}
+
+export type NewWorkspaceProjectActivity = {
+  repoId: string
+  hostId?: string
+  lastActivityAt?: number
+  isArchived?: boolean
+}
+
+// A repo id names one repo per host, so a row counts for a repo only on the host that listed it.
+function isActivityOfRepo(row: NewWorkspaceProjectActivity, repo: WorkspaceRepo): boolean {
+  if (row.repoId !== repo.id) {
+    return false
+  }
+  const repoHostId = getRepoExecutionHostId(repo)
+  if (row.hostId) {
+    return canonicalExecutionHostId(row.hostId) === canonicalExecutionHostId(repoHostId)
+  }
+  // The desktop's own catalog rows carry no host; a server's rows always do.
+  return parseExecutionHostId(repoHostId)?.kind !== 'runtime'
+}
+
+/** Projects with the newest workspace activity first, as the sidebar's Recent order; the rest keep their order. */
+export function orderNewWorkspaceProjectsByRecentActivity<
+  TOption extends { id: string },
+  TRepo extends WorkspaceRepo
+>(
+  options: readonly TOption[],
+  repos: readonly TRepo[],
+  worktrees: readonly NewWorkspaceProjectActivity[]
+): TOption[] {
+  const rowsByRepoId = new Map<string, NewWorkspaceProjectActivity[]>()
+  for (const row of worktrees) {
+    // Archived rows are out of sight on the host list, so they do not make a project recent.
+    if (!row.isArchived && (row.lastActivityAt ?? 0) > 0) {
+      const rows = rowsByRepoId.get(row.repoId)
+      if (rows) {
+        rows.push(row)
+      } else {
+        rowsByRepoId.set(row.repoId, [row])
+      }
+    }
+  }
+  const latestByProjectId = new Map<string, number>()
+  for (const repo of repos) {
+    const projectId = getProjectIdentityKey(repo)
+    for (const row of rowsByRepoId.get(repo.id) ?? []) {
+      const at = row.lastActivityAt ?? 0
+      if (isActivityOfRepo(row, repo) && at > (latestByProjectId.get(projectId) ?? 0)) {
+        latestByProjectId.set(projectId, at)
+      }
+    }
+  }
+  const rankOf = (option: TOption) => {
+    const ts = latestByProjectId.get(option.id) ?? 0
+    return { hasActivity: ts > 0, ts }
+  }
+  return [...options].sort((a, b) => compareRecentRank(rankOf(a), rankOf(b)))
+}
+
+/** Lists options in a given id order; options it does not name follow in their own order. */
+export function orderNewWorkspaceProjectsByIds<TOption extends { id: string }>(
+  options: readonly TOption[],
+  orderedIds: readonly string[]
+): TOption[] {
+  const position = new Map(orderedIds.map((id, index) => [id, index]))
+  const positionOf = (option: TOption) => position.get(option.id) ?? orderedIds.length
+  return [...options].sort((a, b) => positionOf(a) - positionOf(b))
 }
 
 /** The bare host label, as the desktop's picker shows; this computer's built-in name is translated. */
