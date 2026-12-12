@@ -236,6 +236,10 @@ export function watchPluginWorkspaceContext(input: {
   // Tab order, titles and membership change in the tab list, which no session write may follow.
   const stopTabs =
     input.delegate.onWorkspaceTabsChanged?.((change) => {
+      if (!input.events.wantsEvent('workspace.changed')) {
+        forget()
+        return
+      }
       if (
         !checked ||
         focus === null ||
