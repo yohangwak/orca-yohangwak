@@ -1,0 +1,247 @@
+name: Custom Release (Windows & macOS)
+
+on:
+  push:
+    tags:
+      - 'v*-custom.*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to publish (e.g. v1.4.308-custom.9eb5d6053202). Defaults to <latest-upstream>-custom.<short-sha>.'
+        required: false
+        type: string
+        default: ''
+
+permissions:
+  contents: write
+
+concurrency:
+  group: custom-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: github.repository == 'yohangwak/orca-yohangwak'
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+      base_version: ${{ steps.meta.outputs.base_version }}
+      commit: ${{ steps.meta.outputs.commit }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve release tag and version
+        id: meta
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          SHORT_SHA="$(git rev-parse --short=12 HEAD)"
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            TAG="${GITHUB_REF_NAME}"
+          elif [[ -n "${INPUT_TAG}" ]]; then
+            TAG="${INPUT_TAG}"
+          else
+            UPSTREAM_TAG="$(gh release list --repo stablyai/orca --exclude-pre-releases --limit 15 --json tagName \
+              --jq '[.[] | select(.tagName | test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))][0].tagName' 2>/dev/null || true)"
+            BASE="${UPSTREAM_TAG#v}"
+            if [[ -z "${BASE}" ]]; then
+              BASE="$(node -p "JSON.parse(require('node:fs').readFileSync('package.json','utf8')).version")"
+            fi
+            TAG="v${BASE}-custom.${SHORT_SHA}"
+          fi
+          RAW_VER="${TAG#v}"
+          BASE_VER="${RAW_VER%%-custom.*}"
+          BUILD_VER="${RAW_VER/-custom./+custom.}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${BUILD_VER}" >> "$GITHUB_OUTPUT"
+          echo "base_version=${BASE_VER}" >> "$GITHUB_OUTPUT"
+          echo "commit=${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+          echo "Resolved TAG=${TAG}, BUILD_VER=${BUILD_VER}, BASE_VER=${BASE_VER}, SHA=${SHORT_SHA}"
+
+      - name: Ensure GitHub Release exists
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          BUILD_VER: ${{ steps.meta.outputs.version }}
+          BASE_VER: ${{ steps.meta.outputs.base_version }}
+          SHORT_SHA: ${{ steps.meta.outputs.commit }}
+        run: |
+          set -euo pipefail
+          NOTES_FILE="$(mktemp)"
+          cat > "$NOTES_FILE" <<EOF
+          ## Orca Custom (\`${BUILD_VER}\`)
+
+          Curated custom build of [stablyai/orca](https://github.com/stablyai/orca) (MIT License) based on upstream **v${BASE_VER}** (commit \`${SHORT_SHA}\`).
+
+          ### Included Changes
+          - **Desktop**: #60402 (sidebar project order sync), #48582 (native-chat selection Copy), #62609 (opt-in Delete Active Workspace shortcut), #39239 (actionable setup card), #49250 (tab-strip close split pane), #64857 (opt-in Close Setup tab on success), #64859 (plugin \`activeAgent\` API), #64861 (plugin \`tabs\` tab-bar order API)
+          - **Mobile Web**: #50850 (Feed/Agents project name), #47675 (session header project name), #47694 (New Workspace project/host search), #47695 (New Workspace recent project order), Quick Prompts mobile chip bar
+          - **Custom Build Safety**: Official auto-updater overwrite disabled; checks this repo / upstream safely
+
+          ### Install (Side-by-side with Official Orca)
+          - **macOS (Apple Silicon)**: Unzip \`orca-yohangwak-mac-arm64.zip\`, move \`Orca Custom.app\` to \`/Applications/\`, then run once:
+            \`\`\`bash
+            xattr -cr "/Applications/Orca Custom.app"
+            \`\`\`
+          - **Windows (x64)**:
+            - Side-by-side portable (recommended): Unzip \`orca-yohangwak-win-x64-portable.zip\` into \`%LOCALAPPDATA%\\Programs\\orca-custom\\\` and run \`Orca.exe\`.
+            - Standard installer: Run \`orca-yohangwak-win-x64-setup.exe\` (unsigned; click *More info -> Run anyway* on SmartScreen).
+          EOF
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release edit "${TAG}" --title "Orca Custom ${TAG}" --notes-file "$NOTES_FILE"
+          else
+            gh release create "${TAG}" \
+              --target "${GITHUB_SHA}" \
+              --title "Orca Custom ${TAG}" \
+              --notes-file "$NOTES_FILE"
+          fi
+
+  build-windows:
+    needs: prepare
+    if: github.repository == 'yohangwak/orca-yohangwak'
+    runs-on: windows-2022
+    timeout-minutes: 90
+    env:
+      ORCA_BACKGROUND_LAUNCH: '1'
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      JOBS: max
+      NODE_OPTIONS: --max-old-space-size=4096
+      TrackFileAccess: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/setup@v2
+        with:
+          install: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: package.json
+          package-manager-cache: false
+
+      - name: Install root dependencies
+        uses: nick-fields/retry@v4
+        with:
+          timeout_minutes: 10
+          max_attempts: 3
+          retry_wait_seconds: 30
+          command: pnpm install --frozen-lockfile
+
+      - name: Install mobile dependencies
+        uses: ./.github/actions/install-mobile-dependencies
+
+      - name: Build desktop, mobile-web, and native
+        shell: bash
+        run: |
+          set -euo pipefail
+          pnpm run build:desktop
+          pnpm run build:native
+
+      - name: Package Windows x64 installer and portable zip
+        shell: pwsh
+        env:
+          ORCA_BUILD_COMMIT: ${{ needs.prepare.outputs.commit }}
+          ORCA_LOCAL_BUILD_VERSION: ${{ needs.prepare.outputs.version }}
+          ORCA_REUSE_PREPARED_NATIVE_RUNTIME: '1'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          node config/scripts/native-build/node-addons/ensure-native-runtime.mjs --runtime=electron
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pnpm exec electron-builder --config config/electron-builder.config.cjs --win --x64 --publish never
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Test-Path 'dist/win-unpacked/Orca.exe')) {
+            throw 'Missing dist/win-unpacked/Orca.exe'
+          }
+          if (-not (Test-Path 'dist/orca-windows-setup.exe')) {
+            throw 'Missing dist/orca-windows-setup.exe'
+          }
+          Copy-Item 'dist/orca-windows-setup.exe' 'dist/orca-yohangwak-win-x64-setup.exe' -Force
+          Compress-Archive -Path 'dist/win-unpacked/*' -DestinationPath 'dist/orca-yohangwak-win-x64-portable.zip' -Force
+
+      - name: Upload Windows release assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          set -euo pipefail
+          gh release upload "${TAG}" \
+            dist/orca-yohangwak-win-x64-setup.exe \
+            dist/orca-yohangwak-win-x64-portable.zip \
+            --clobber
+
+  build-macos:
+    needs: prepare
+    if: github.repository == 'yohangwak/orca-yohangwak'
+    runs-on: macos-14
+    timeout-minutes: 60
+    env:
+      ORCA_BACKGROUND_LAUNCH: '1'
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      NODE_OPTIONS: --max-old-space-size=4096
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/setup@v2
+        with:
+          install: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: package.json
+          package-manager-cache: false
+
+      - name: Install root dependencies
+        uses: nick-fields/retry@v4
+        with:
+          timeout_minutes: 10
+          max_attempts: 3
+          retry_wait_seconds: 30
+          command: pnpm install --frozen-lockfile
+
+      - name: Install mobile dependencies
+        uses: ./.github/actions/install-mobile-dependencies
+
+      - name: Build desktop, mobile-web, and native
+        run: |
+          set -euo pipefail
+          pnpm run build:desktop
+          pnpm run build:native
+          pnpm run ensure:electron-runtime
+
+      - name: Package and ad-hoc sign Orca Custom.app (arm64)
+        env:
+          ORCA_BUILD_COMMIT: ${{ needs.prepare.outputs.commit }}
+          ORCA_LOCAL_BUILD_VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          set -euo pipefail
+          pnpm exec electron-builder --config config/electron-builder.config.cjs --mac --arm64 --dir
+          rm -rf "dist/Orca Custom.app"
+          ditto "dist/mac-arm64/Orca.app" "dist/Orca Custom.app"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName Orca Custom" "dist/Orca Custom.app/Contents/Info.plist" 2>/dev/null \
+            || /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string Orca Custom" "dist/Orca Custom.app/Contents/Info.plist"
+          codesign --force --deep --sign - "dist/Orca Custom.app"
+          codesign --force --sign - -r='designated => identifier "com.stablyai.orca"' "dist/Orca Custom.app"
+          codesign --verify --deep --strict "dist/Orca Custom.app"
+          ditto -c -k --sequesterRsrc --keepParent "dist/Orca Custom.app" "dist/orca-yohangwak-mac-arm64.zip"
+
+      - name: Upload macOS release asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          set -euo pipefail
+          gh release upload "${TAG}" dist/orca-yohangwak-mac-arm64.zip --clobber
