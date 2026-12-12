@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import type { ExecutionHostId } from '../../../../../src/shared/execution-host/execution-host'
 import { getProjectIdentityKey } from '../../../../../src/shared/project/host-setup/project-host-setup-projection'
 import type { Translate } from '../../../i18n/mobile-i18n'
 import type { MobileWorkspaceRepo } from '../forms/new-worktree-modal-types'
@@ -13,7 +14,7 @@ import {
 export function useRecentProjectPickerItems(params: {
   repos: readonly MobileWorkspaceRepo[]
   selectedRepo: MobileWorkspaceRepo | null
-  preferredProjectHostId: string | null | undefined
+  preferredProjectHostId: ExecutionHostId | null | undefined
   t: Translate
   projectDrawerOpen: boolean
   projectActivity: readonly NewWorkspaceProjectActivity[] | undefined

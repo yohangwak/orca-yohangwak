@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { toRuntimeExecutionHostId } from '../../../shared/execution-host/execution-host'
+import {
+  toRuntimeExecutionHostId,
+  type ExecutionHostId
+} from '../../../shared/execution-host/execution-host'
 import type { RuntimeRpcResponse } from '../../../shared/remote-runtime/rpc/runtime-rpc-envelope'
 import type { RuntimeMobileSessionTabsResult } from '../../../shared/remote-runtime/session-graph/runtime-session-contracts'
 import { RemoteLayoutSnapshotPersistence } from '../../remote-layout-snapshot/remote-layout-snapshot-persistence'
@@ -47,7 +50,7 @@ function remoteLayouts(): RemoteLayoutSnapshotPersistence {
   return new RemoteLayoutSnapshotPersistence(runtime, {} as never)
 }
 
-function pairedRuntime(layouts: RemoteLayoutSnapshotPersistence, hostId: () => string) {
+function pairedRuntime(layouts: RemoteLayoutSnapshotPersistence, hostId: () => ExecutionHostId) {
   return {
     resolveActiveWorktreeContext: async () => ({
       worktreeId: 'wt',
@@ -116,7 +119,7 @@ describe('workspace.changed tabs', () => {
   it('reads tabs for the host the context resolved on, not the host focused afterwards', async () => {
     const layouts = remoteLayouts()
     recordRemoteLayoutFrame(layouts, ENV, 'session.tabs.subscribeAll', snapshotFrame('paired tab'))
-    let focusedHost = 'local'
+    let focusedHost: ExecutionHostId = 'local'
     const runtime = pairedRuntime(layouts, () => focusedHost)
     const local = new Map([
       [
@@ -160,7 +163,7 @@ describe('workspace.changed tabs', () => {
       path: '/p',
       branch: '',
       displayName: id,
-      executionHostId: 'local'
+      executionHostId: 'local' as const
     })
     let releaseA = (): void => {}
     const slowA = new Promise<ReturnType<typeof context>>((resolve) => {
