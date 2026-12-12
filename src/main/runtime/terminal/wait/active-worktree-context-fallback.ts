@@ -19,7 +19,7 @@ export type ActiveWorkspaceContext = {
   path: string
   branch: string
   displayName: string
-  /** The host whose session partition holds this workspace; internal, never in a plugin payload. */
+  /** The host the focus was resolved on; internal, never in a plugin payload. */
   executionHostId?: ExecutionHostId
 }
 

@@ -67,11 +67,15 @@ export const PLUGIN_WORKSPACE_ACTION_HANDLERS = {
       const terminals = context
         ? await services.listWorktreeTerminals(context.worktreeId).catch(() => [])
         : []
+      const tabRows = context
+        ? services.readWorkspaceTabRows?.(context.worktreeId, context.executionHostId)
+        : undefined
       const projected = gatePluginActiveAgent(
         projectPluginWorkspaceContext(
           context,
           terminals,
-          context ? services.resolveActiveAgent?.(context, terminals)?.activeAgent : undefined
+          context ? services.resolveActiveAgent?.(context, terminals)?.activeAgent : undefined,
+          tabRows
         ),
         canReadPluginAgents(grantedCapabilities)
       )

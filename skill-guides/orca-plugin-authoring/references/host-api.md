@@ -71,8 +71,8 @@ HTML panels and custom editors get these CSS variables from Orca's active theme 
 
 ## Methods
 
-- `workspace.readContext` (capability `workspace:read`; worker, panel, editor; since 1.0): Id, branch, name and terminal ids of the focused workspace, plus the agent its focused tab shows (`activeAgent`; its `providerSessionId` is null for a chat on a paired remote host), or null when no workspace is focused.
-  `(params?: {}) => { workspaceId?: string; branch: string; displayName: string; terminals: { id: string; title?: string }[]; activeAgent?: { surface: "chat" | "terminal"; orcaSessionId: string | null; providerSessionId: string | null; terminalId: string | null; agent: string | null } | null } | null`
+- `workspace.readContext` (capability `workspace:read`; worker, panel, editor; since 1.0): Id, branch, name, terminal ids, the focused tab agent (`activeAgent`; its `providerSessionId` is null for a chat on a paired remote host), and the published session tabs (`tabs`) in desktop tab-bar order of the focused workspace, or null when no workspace is focused.
+  `(params?: {}) => { workspaceId?: string; branch: string; displayName: string; terminals: { id: string; title?: string }[]; activeAgent?: { surface: "chat" | "terminal"; orcaSessionId: string | null; providerSessionId: string | null; terminalId: string | null; agent: string | null } | null; tabs?: { id: string; kind: "terminal" | "chat" | "editor" | "browser"; title: string; terminalId: string | null; orcaSessionId: string | null }[] } | null`
 - `terminal.sendText` (capability `terminal:send`; worker; since 1.0): Types text into one terminal named by id, optionally pressing Enter.
   `(params: { terminalId: string; text: string; enter?: boolean }) => { accepted: boolean }`
 - `notifications.show` (capability `notifications:show`; worker, panel, editor; since 1.0): Shows a desktop notification.

@@ -121,7 +121,7 @@ export function isPluginExternalUrl(url: string): boolean {
 export const PLUGIN_HOST_API = {
   'workspace.readContext': spec({
     summary:
-      'Id, branch, name and terminal ids of the focused workspace, plus the agent its focused tab shows (`activeAgent`; its `providerSessionId` is null for a chat on a paired remote host), or null when no workspace is focused.',
+      'Id, branch, name, terminal ids, the focused tab agent (`activeAgent`; its `providerSessionId` is null for a chat on a paired remote host), and the published session tabs (`tabs`) in desktop tab-bar order of the focused workspace, or null when no workspace is focused.',
     since: 0,
     scope: 'active-workspace',
     capability: 'workspace:read',

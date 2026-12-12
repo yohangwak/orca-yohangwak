@@ -1,6 +1,5 @@
 import type { PluginEventName } from '../../../shared/plugins/contributions/plugin-event-contribution'
 import { toWireWorkspaceId } from '../../runtime/session-tabs/person/person-workspace-target'
-import type { AgentStatusOrchestrationContext } from '../../../shared/agent-status/contracts/agent-status-types'
 import type { PluginAgentStatusChangedPayload } from '../../../shared/plugins/events/plugin-events'
 import { PLUGIN_WORKSPACE_TERMINAL_LIMIT } from '../../../shared/plugins/workers/plugin-host-api-workspace-context'
 import type { PluginRuntimeDelegate } from '../workers/host-api/plugin-host-service-bindings'
@@ -13,6 +12,7 @@ import { mcpHostListFolder } from '../../mcp-servers/mcp-host-list-folder'
 import { sharedMcpProcesses } from '../../mcp-servers/shared-process/shared-mcp-processes'
 import { installPluginResidentWorkerWarmer } from '../workers/worker-admission/plugin-resident-worker'
 import type { OrcaRuntimeService } from '../../runtime/orca-runtime'
+import { pluginAgentTaskTitles, type PluginAgentTask } from './plugin-agent-task-titles'
 import { pluginRuntimeRpc } from './plugin-runtime-rpc'
 import type { DispatcherOptions } from '../../runtime/rpc/dispatcher'
 import { DEFAULT_RPC_DISPATCH_CONFIG } from '../../runtime/rpc/methods/eager-rpc-method-registry'
@@ -26,6 +26,11 @@ import {
   type PluginAgentStatusRow,
   type PluginWorkspaceTerminal
 } from '../workers/host-api/plugin-workspace-projection'
+import {
+  readPluginWorkspaceTabRows,
+  type PluginTabSnapshotSource
+} from '../workers/host-api/plugin-workspace-tabs'
+export { readPluginWorkspaceChange, watchPluginWorkspaceContext } from './plugin-workspace-watch'
 
 export type PluginEvents = {
   emitEvent(event: PluginEventName, payload: unknown): void
@@ -35,43 +40,20 @@ export type PluginEvents = {
 
 type RuntimeDelegateSource = Omit<
   PluginRuntimeDelegate,
-  'listAgentStatuses' | 'listAgentTaskTitles' | 'callRuntime'
+  | 'listAgentStatuses'
+  | 'listAgentTaskTitles'
+  | 'callRuntime'
+  | 'readWorkspaceTabRows'
+  | 'onWorkspaceTabsChanged'
 > & {
   listAgentTasksByPaneKey(): Readonly<Record<string, PluginAgentTask>>
-}
-
-type PluginAgentTask = Pick<AgentStatusOrchestrationContext, 'taskTitle' | 'dispatchStatus'>
-
-const TASK_TITLES_TTL_MS = 1000
-// A dispatch that ended leaves its pane, which then runs no task.
-const ENDED_DISPATCH: ReadonlySet<PluginAgentTask['dispatchStatus']> = new Set([
-  'completed',
-  'failed',
-  'circuit_broken'
-])
-
-/**
- * Each pane's active dispatched task title, by pane key: only that it runs one and its title,
- * never the dispatch's records. Kept for a second, since building it reads the orchestration
- * database and plugins may poll `agents.list`.
- */
-function pluginAgentTaskTitles(
-  read: () => Readonly<Record<string, PluginAgentTask>>
-): () => ReadonlyMap<string, string> {
-  let last: { at: number; titles: ReadonlyMap<string, string> } | null = null
-  return () => {
-    const now = Date.now()
-    if (last && now - last.at < TASK_TITLES_TTL_MS) {
-      return last.titles
-    }
-    const titles = new Map(
-      Object.entries(read()).flatMap(([paneKey, task]) =>
-        ENDED_DISPATCH.has(task.dispatchStatus) ? [] : [[paneKey, task.taskTitle ?? ''] as const]
-      )
-    )
-    last = { at: now, titles }
-    return titles
-  }
+  /** The tab lists the runtime already holds; absent where it tracks none. */
+  mobileSessionTabsByWorktree?: { get(worktreeId: string): PluginTabSnapshotSource | undefined }
+  readRemoteLayoutWorkspace?(
+    environmentId: string,
+    worktreeId: string
+  ): PluginTabSnapshotSource | undefined
+  onWorkspaceTabsChanged?: PluginRuntimeDelegate['onWorkspaceTabsChanged']
 }
 
 /** Main's runtime, plus the hook server's agent rows, as the plugin host's delegate. */
@@ -89,7 +71,31 @@ export function pluginRuntimeDelegate(
     sendTerminal: (...args) => runtime.sendTerminal(...args),
     dispatchPluginNotification: (input) => runtime.dispatchPluginNotification(input),
     listAgentStatuses: agentStatuses,
-    listAgentTaskTitles: pluginAgentTaskTitles(() => runtime.listAgentTasksByPaneKey())
+    listAgentTaskTitles: pluginAgentTaskTitles(() => runtime.listAgentTasksByPaneKey()),
+    ...(runtime.mobileSessionTabsByWorktree
+      ? {
+          readWorkspaceTabRows: (worktreeId: string, executionHostId?: string) => {
+            try {
+              return readPluginWorkspaceTabRows(worktreeId, {
+                hostId: executionHostId,
+                // Keyed reads only: listing tabs would refresh every PTY provider.
+                localSnapshot: (id) => runtime.mobileSessionTabsByWorktree?.get(id),
+                remoteSnapshot: (environmentId, id) =>
+                  runtime.readRemoteLayoutWorkspace?.(environmentId, id)
+              })
+            } catch {
+              // A malformed snapshot row must never break the context's other fields.
+              return undefined
+            }
+          }
+        }
+      : {}),
+    ...(runtime.onWorkspaceTabsChanged
+      ? {
+          onWorkspaceTabsChanged: (listener) =>
+            runtime.onWorkspaceTabsChanged?.(listener) ?? (() => {})
+        }
+      : {})
   }
 }
 

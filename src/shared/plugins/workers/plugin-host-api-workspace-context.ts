@@ -7,6 +7,10 @@ export const PLUGIN_WORKSPACE_LABEL_MAX_LENGTH = 512
 export const PLUGIN_TERMINAL_ID_MAX_LENGTH = 1024
 export const PLUGIN_ACTIVE_AGENT_ID_MAX_LENGTH = 512
 export const PLUGIN_ACTIVE_AGENT_NAME_MAX_LENGTH = 128
+export const PLUGIN_WORKSPACE_TAB_LIMIT = 200
+export const PLUGIN_TAB_ID_MAX_LENGTH = 1024
+
+export const PLUGIN_WORKSPACE_TAB_KINDS = ['terminal', 'chat', 'editor', 'browser'] as const
 
 /** The agent in the focused tab of the focused workspace; never a path. `providerSessionId` and
  *  `agent` are null without the `agent:read` capability. A plain shell is `surface: 'terminal'`
@@ -53,7 +57,32 @@ export const pluginWorkspaceContextSchema = lazyZodSchema(() =>
         .max(PLUGIN_WORKSPACE_TERMINAL_LIMIT),
       /** The focused tab's agent: null when the focused tab is not a chat or terminal, absent when
        *  Orca cannot tell, and on older hosts; a panel checks for the field. */
-      activeAgent: pluginActiveAgentSchema.nullable().optional()
+      activeAgent: pluginActiveAgentSchema.nullable().optional(),
+      /** The focused workspace's published session tabs (terminal, chat, editor, browser) in the
+       *  desktop tab bar's order: groups left to right, each in its own tab order, a split
+       *  terminal's panes as consecutive entries. Desktop-only tabs outside session sync (such as
+       *  simulators, rooms and unified diffs) are omitted, and at most 200 are listed. Never a file
+       *  path or URL, so panels and editors see it too. Absent until the host holds a tab list for
+       *  the workspace (and on hosts before this field); `[]` is a known empty list. A paired
+       *  server's tabs carry no `terminalId`. */
+      tabs: z
+        .array(
+          z
+            .object({
+              id: z.string().min(1).max(PLUGIN_TAB_ID_MAX_LENGTH),
+              kind: z.enum(PLUGIN_WORKSPACE_TAB_KINDS),
+              /** A browser tab with no page title yet has an empty title. */
+              title: z.string().max(PLUGIN_WORKSPACE_LABEL_MAX_LENGTH),
+              /** The `terminals` entry this tab shows; null for any other tab or an unmatched pane. */
+              terminalId: z.string().min(1).max(PLUGIN_TERMINAL_ID_MAX_LENGTH).nullable(),
+              /** A chat tab's Orca session id (what Copy Orca Session ID gives), null for any other
+               *  tab. It is not the provider's session id, so `agent.resume` does not take it. */
+              orcaSessionId: z.string().min(1).max(128).nullable()
+            })
+            .strict()
+        )
+        .max(PLUGIN_WORKSPACE_TAB_LIMIT)
+        .optional()
     })
     .strict()
     .nullable()

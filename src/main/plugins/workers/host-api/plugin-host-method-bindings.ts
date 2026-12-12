@@ -13,6 +13,7 @@ import {
 } from './plugin-workspace-projection'
 import type { PluginActiveAgentResolution } from './plugin-active-agent-projection'
 import type { ExecutionHostId } from '../../../../shared/execution-host/execution-host'
+import type { PluginTabRow } from './plugin-workspace-tabs'
 import type { PluginHostCallScope } from './plugin-host-call-scope'
 import type { PluginDataArea } from '../../../../shared/plugins/workers/plugin-panel-bridge-protocol'
 import {
@@ -46,7 +47,7 @@ import type {
 
 export type PluginWorktreeContext = {
   worktreeId: string
-  /** The host the workspace was resolved on; internal, never projected. */
+  /** The host the focus resolved on; internal, never projected. */
   executionHostId?: ExecutionHostId
   /** Host-qualified identity key, which `workspace.list` ids carry; absent without one. */
   identityKey?: string
@@ -81,6 +82,8 @@ export type PluginHostServices = {
   editorTypography?: PluginEditorTypographySource | null
   resolveActiveWorktreeContext(): Promise<PluginWorktreeContext | null>
   listWorktreeTerminals(worktreeId: string): Promise<PluginWorkspaceTerminal[]>
+  /** The workspace's tabs in the desktop strip's order; undefined when no tab list is known. */
+  readWorkspaceTabRows?(worktreeId: string, executionHostId?: string): PluginTabRow[] | undefined
   listAgentStatuses(): readonly PluginAgentStatusRow[]
   /** `activeAgent` of a workspace's focused tab; undefined when Orca cannot tell. */
   resolveActiveAgent?(

@@ -1,4 +1,8 @@
-import type { ExecutionHostId } from '../../../shared/execution-host/execution-host'
+import {
+  LOCAL_EXECUTION_HOST_ID,
+  parseExecutionHostId,
+  type ExecutionHostId
+} from '../../../shared/execution-host/execution-host'
 import { worktreeIdsEqual } from '../../../shared/worktree/id'
 import { savedWorkspaceCatalog } from '../../persistence/profile-save-domains'
 import type { PluginRuntimeDelegate } from '../workers/host-api/plugin-host-service-bindings'
@@ -16,6 +20,12 @@ import { listWorkspaceTerminals, type PluginEvents } from './plugin-runtime-bind
 const WORKSPACE_CHANGE_DEBOUNCE_MS = 150
 // Short: a click, an agent starting or a session id arriving should not wait on a save.
 const IDENTITY_CHANGE_DEBOUNCE_MS = 25
+
+/** Local and SSH workspaces share the local tab list; each paired server has its own. */
+function tabListHostKey(executionHostId: string | null | undefined): string {
+  const host = parseExecutionHostId(executionHostId)
+  return host?.kind === 'runtime' ? host.id : LOCAL_EXECUTION_HOST_ID
+}
 
 function readActiveAgent(
   delegate: PluginRuntimeDelegate,
@@ -51,8 +61,11 @@ export async function readPluginWorkspaceChange(delegate: PluginRuntimeDelegate)
   const { activeAgent, target } = context
     ? readActiveAgent(delegate, context, terminals)
     : { activeAgent: undefined, target: {} }
+  const tabRows = context
+    ? delegate.readWorkspaceTabRows?.(context.worktreeId, context.executionHostId)
+    : undefined
   return {
-    change: { context: projectPluginWorkspaceContext(context, terminals, activeAgent) },
+    change: { context: projectPluginWorkspaceContext(context, terminals, activeAgent, tabRows) },
     worktreeId: context?.worktreeId ?? null,
     ...(context?.executionHostId ? { executionHostId: context.executionHostId } : {}),
     terminals,
@@ -220,6 +233,18 @@ export function watchPluginWorkspaceContext(input: {
       schedule()
     }
   })
+  // Tab order, titles and membership change in the tab list, which no session write may follow.
+  const stopTabs =
+    input.delegate.onWorkspaceTabsChanged?.((change) => {
+      if (
+        !checked ||
+        focus === null ||
+        (tabListHostKey(change.executionHostId) === tabListHostKey(focus.executionHostId) &&
+          (change.worktreeId === null || change.worktreeId === focus.worktreeId))
+      ) {
+        schedule()
+      }
+    }) ?? (() => {})
   const stopIdentity = (input.identityTriggers ?? []).map((subscribe) =>
     subscribe(scheduleIdentity)
   )
@@ -227,6 +252,7 @@ export function watchPluginWorkspaceContext(input: {
     disposed = true
     stopSession()
     stopCatalog()
+    stopTabs()
     for (const stop of stopIdentity) {
       stop()
     }

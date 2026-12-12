@@ -24,6 +24,7 @@ import type { PluginActiveAgent } from './plugin-active-agent-projection'
 import { pluginActiveAgentSchema } from '../../../../shared/plugins/workers/plugin-host-api-workspace-context'
 import { parseWorkspaceKey } from '../../../../shared/workspace/identity/workspace-scope'
 import type { AgentStatusState } from '../../../../shared/agent-status/contracts/agent-status-types'
+import { projectPluginWorkspaceTabs, type PluginTabRow } from './plugin-workspace-tabs'
 import type { RuntimeTerminalSummary } from '../../../../shared/terminal/runtime/runtime-terminal-contracts'
 
 /** One terminal of a workspace, as main's runtime lists it. */
@@ -129,11 +130,15 @@ export function pluginFrameEventPayload(event: PluginEventName, payload: unknown
 export function projectPluginWorkspaceContext(
   context: Context | null,
   terminals: readonly PluginWorkspaceTerminal[],
-  activeAgent?: PluginActiveAgent | null
+  activeAgent?: PluginActiveAgent | null,
+  tabRows?: readonly PluginTabRow[]
 ): PluginWorkspaceContext {
   if (!context) {
     return null
   }
+  const listed = terminals
+    .filter(({ id }) => id.length > 0 && id.length <= PLUGIN_TERMINAL_ID_MAX_LENGTH)
+    .slice(0, PLUGIN_WORKSPACE_TERMINAL_LIMIT)
   const workspaceId = pluginListedWorkspaceId({
     id: context.worktreeId,
     identityKey: context.identityKey
@@ -145,11 +150,9 @@ export function projectPluginWorkspaceContext(
       PLUGIN_WORKSPACE_LABEL_MAX_LENGTH
     ),
     displayName: sliceAtCodeUnitLimit(context.displayName, PLUGIN_WORKSPACE_LABEL_MAX_LENGTH),
-    terminals: terminals
-      .filter(({ id }) => id.length > 0 && id.length <= PLUGIN_TERMINAL_ID_MAX_LENGTH)
-      .slice(0, PLUGIN_WORKSPACE_TERMINAL_LIMIT)
-      .map(({ id, title }) => (title ? { id, title } : { id })),
-    ...validActiveAgent(activeAgent)
+    terminals: listed.map(({ id, title }) => (title ? { id, title } : { id })),
+    ...validActiveAgent(activeAgent),
+    ...(tabRows ? { tabs: projectPluginWorkspaceTabs(tabRows, listed) } : {})
   }
 }
 
