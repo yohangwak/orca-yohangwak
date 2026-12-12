@@ -3,6 +3,7 @@ import { notShared, defineMethod } from '../../core'
 import { getRepoExecutionHostId } from '../../../../../shared/execution-host/execution-host'
 import { isRepoHidden } from '../../../../../shared/project/catalog/hidden-projects'
 import { projectReposWithActiveCanonicalOrder } from '../../../../project-order-file/active-canonical-project-order'
+import { projectCatalogIcons } from '../../workspace-client-views/deferred-catalog-icons'
 import { resolveReplySnapshot } from '../../workspace-client-views/content-snapshot-id'
 import { PROJECT_GROUP_METHODS } from './project-group-rpc-methods'
 import { PROJECT_RUNTIME_METHODS } from './project-runtime-rpc-methods'
@@ -12,7 +13,6 @@ import {
   repoSearchRefSelectorForm
 } from './repo-search-ref-projection'
 import {
-  RepoIssueCommandRead,
   RepoSelector,
   RepoWithHost
 } from '../../../../../shared/rpc-contract/github/github-repo-target-params'
@@ -27,7 +27,6 @@ import {
   RepoCreate,
   RepoHooksCheck,
   RepoHooksRead,
-  RepoIssueCommandWrite,
   RepoList,
   RepoPath,
   RepoSearchRefs,
@@ -53,8 +52,19 @@ export const REPO_METHODS = [
         .listVisibleRepos()
         .filter((repo) => !listed || listed.has(repo.id))
         .map((repo) => projectRepoVisibilityForClient(repo, context))
+      const { repos: orderedRepos, canonicalProjectOrder } = projectReposWithActiveCanonicalOrder(
+        visibleRepos,
+        Boolean(listed)
+      )
+      // A workspace teammate can list scoped repos but cannot read the project catalog.
+      const { rows, ...icons } = projectCatalogIcons(
+        [...orderedRepos],
+        !listed && params.deferInlineIcons
+      )
       const reply = {
-        ...projectReposWithActiveCanonicalOrder(visibleRepos, Boolean(listed)),
+        repos: rows,
+        canonicalProjectOrder,
+        ...icons,
         // Image icons' ids for sidebarInputs.repoIcons: a phone draws no https image itself.
         repoIconIds: listed
           ? Object.fromEntries(
@@ -274,21 +284,5 @@ export const REPO_METHODS = [
     ...notShared('workspace'),
     params: RepoSelector,
     handler: async (params, { runtime }) => runtime.inspectRepoSetupScriptImports(params.repo)
-  }),
-  defineMethod({
-    name: 'repo.issueCommandRead',
-    ...notShared('workspace'),
-    params: RepoIssueCommandRead,
-    handler: async (params, { runtime }) =>
-      runtime.readRepoIssueCommand(params.repo, { wakeWslDistro: params.wakeWslDistro })
-  }),
-  defineMethod({
-    name: 'repo.issueCommandWrite',
-    ...notShared('workspace'),
-    params: RepoIssueCommandWrite,
-    handler: async (params, { runtime }) =>
-      runtime.writeRepoIssueCommand(params.repo, params.content, {
-        wakeWslDistro: params.wakeWslDistro
-      })
   })
 ]

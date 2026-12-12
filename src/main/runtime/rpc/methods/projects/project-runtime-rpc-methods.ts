@@ -1,11 +1,17 @@
 import { defineMethod, notShared } from '../../core'
 import { recordCanonicalOrderIfApplied } from '../../../../project-order-file/active-canonical-project-order'
-import { RepoReorder } from '../../../../../shared/rpc-contract/projects/repo-params'
+import {
+  RepoIssueCommandWrite,
+  RepoReorder
+} from '../../../../../shared/rpc-contract/projects/repo-params'
+import { RepoIssueCommandRead } from '../../../../../shared/rpc-contract/github/github-repo-target-params'
 import { ownerOnly } from '../bots-caller-gates'
 import { refuseWindowsDriveGitMembers } from '../../../repositories/windows-drive-folder-exemption'
 import { projectRepoResultVisibilityForClient } from '../../workspace-client-views/repo-visibility-projection'
 import { getHostProjectSecretBindingStore } from '../../../../credentials/project-secrets/host-project-secret-binding-store'
 import {
+  ProjectList,
+  ProjectReadInlineIcons,
   ProjectHostSetupClone,
   ProjectHostSetupCreate,
   ProjectHostSetupDelete,
@@ -17,17 +23,33 @@ import {
   ProjectSecretsReadinessCheck,
   ProjectUpdate
 } from '../../../../../shared/rpc-contract/projects/project-runtime-params'
+import {
+  projectCatalogIcons,
+  readCatalogIcons
+} from '../../workspace-client-views/deferred-catalog-icons'
 
 export const PROJECT_RUNTIME_METHODS = [
   defineMethod({
     name: 'project.list',
     permission: 'workspace',
     share: 'not-shared',
-    params: null,
-    handler: (_params, { runtime }) => {
+    params: ProjectList,
+    handler: (params, { runtime }) => {
       runtime.enrichMissingRepoGitRemoteIdentities?.()
-      return { projects: runtime.listProjects() }
+      const { rows, ...icons } = projectCatalogIcons(
+        runtime.listProjects(),
+        params.deferInlineIcons
+      )
+      return { projects: rows, ...icons }
     }
+  }),
+  defineMethod({
+    name: 'project.readInlineIcons',
+    permission: 'workspace',
+    share: 'not-shared',
+    params: ProjectReadInlineIcons,
+    handler: ({ ids }, { runtime }) =>
+      readCatalogIcons([...runtime.listVisibleRepos(), ...runtime.listProjects()], ids)
   }),
   defineMethod({
     name: 'project.update',
@@ -181,5 +203,21 @@ export const PROJECT_RUNTIME_METHODS = [
         runtime.reorderRepos(params.orderedIds),
         params.canonicalOrderedKeys
       )
+  }),
+  defineMethod({
+    name: 'repo.issueCommandRead',
+    ...notShared('workspace'),
+    params: RepoIssueCommandRead,
+    handler: async (params, { runtime }) =>
+      runtime.readRepoIssueCommand(params.repo, { wakeWslDistro: params.wakeWslDistro })
+  }),
+  defineMethod({
+    name: 'repo.issueCommandWrite',
+    ...notShared('workspace'),
+    params: RepoIssueCommandWrite,
+    handler: async (params, { runtime }) =>
+      runtime.writeRepoIssueCommand(params.repo, params.content, {
+        wakeWslDistro: params.wakeWslDistro
+      })
   })
 ]

@@ -1,3 +1,4 @@
+import { browserPopupPageWebContentsId } from '../../../browser/guest-lifecycle/popups/browser-popup-page-id'
 import { OrcaRuntimeWithCloseMobileRowInMainLayout } from './close-mobile-row-in-main-layout'
 import { toWireWorkspaceId, windowOwns } from '../../session-tabs/person/person-workspace-target'
 import { findAddressedSessionTab } from '../../session-tabs/layout/addressed-session-tab'
@@ -16,6 +17,7 @@ import {
 } from './mobile-session-tab-close-outcome'
 import { assertSetupTabMayClose } from './mobile-session-setup-close-guard'
 import { getRuntimeBrowserPageRegistry } from '../../browser/client-pages/runtime-browser-page-registry'
+import { tryCloseRuntimeBrowserEngineTab } from '../../browser/installation/runtime-browser-commands-factory'
 import type { RuntimeEdgeCommandSurface } from '../../construction/runtime-edge-command-controller'
 import { getRuntimeDesktopSurface } from '../../construction/runtime-desktop-surface'
 import { LOCAL_EXECUTION_HOST_ID } from '../../../../shared/execution-host/execution-host'
@@ -60,22 +62,23 @@ export abstract class OrcaRuntimeWithCloseMobileSessionTab extends OrcaRuntimeWi
     }
     this.restoreLivePairedRendererSessionOwnedMobileTerminals(worktreeId)
     const snapshot = this.mobileSessionTabsByWorktree.get(worktreeId)
+    const refuseAndRepublish = (
+      code: Parameters<typeof refusedMobileSessionTabClose>[0],
+      snapshotRepublished = true
+    ): MobileSessionTabCloseOutcome => {
+      this.republishMobileSessionTabsSnapshot(worktreeId)
+      return refusedMobileSessionTabClose(code, { snapshotRepublished })
+    }
     if (options.reason !== undefined && options.reason !== 'user' && observedPtyIds === null) {
       // Keep-on-unknown must restore the mirror the caller already pruned.
-      this.republishMobileSessionTabsSnapshot(worktreeId)
-      return refusedMobileSessionTabClose('unknown-liveness', {
-        snapshotRepublished: Boolean(snapshot)
-      })
+      return refuseAndRepublish('unknown-liveness', Boolean(snapshot))
     }
     if (
       // COMPAT(layout-owner): session.tabs clients' publication fence on closes; remove once no supported client (phone or older desktop) speaks session.tabs.
       options.expectedPublicationEpoch !== undefined &&
       snapshot?.publicationEpoch !== options.expectedPublicationEpoch
     ) {
-      this.republishMobileSessionTabsSnapshot(worktreeId)
-      return refusedMobileSessionTabClose('stale-publication', {
-        snapshotRepublished: Boolean(snapshot)
-      })
+      return refuseAndRepublish('stale-publication', Boolean(snapshot))
     }
     const ptyCloseAuthority = options.expectedPtyCloseAuthority
       ? this.resolvePtyTabCloseSurfaceAuthority(options.expectedPtyCloseAuthority)
@@ -113,10 +116,7 @@ export abstract class OrcaRuntimeWithCloseMobileSessionTab extends OrcaRuntimeWi
               options.expectedTerminalHandle
         )
       if (!terminalIncarnationMatches) {
-        this.republishMobileSessionTabsSnapshot(worktreeId)
-        return refusedMobileSessionTabClose('stale-terminal', {
-          snapshotRepublished: true
-        })
+        return refuseAndRepublish('stale-terminal')
       }
     }
     let closedTabIds = [tab.id]
@@ -208,8 +208,7 @@ export abstract class OrcaRuntimeWithCloseMobileSessionTab extends OrcaRuntimeWi
         const remainingSnapshot = this.mobileSessionTabsByWorktree.get(worktreeId)
         const retirement = acknowledgeRetirement()
         if (!retirement.matches) {
-          this.republishMobileSessionTabsSnapshot(worktreeId)
-          return refusedMobileSessionTabClose('stale-terminal', { snapshotRepublished: true })
+          return refuseAndRepublish('stale-terminal')
         }
         const remainingTab = remainingSnapshot?.tabs.find(
           (candidate): candidate is RuntimeMobileSessionTerminalTab =>
@@ -240,8 +239,7 @@ export abstract class OrcaRuntimeWithCloseMobileSessionTab extends OrcaRuntimeWi
           )
         }
         if (!acknowledgeRetirement().matches) {
-          this.republishMobileSessionTabsSnapshot(worktreeId)
-          return refusedMobileSessionTabClose('stale-terminal', { snapshotRepublished: true })
+          return refuseAndRepublish('stale-terminal')
         }
         this.clearRuntimeSessionOwnershipForMobileTab(worktreeId, snapshot, tab.parentTabId)
         return finishCommittedClose()
@@ -267,22 +265,27 @@ export abstract class OrcaRuntimeWithCloseMobileSessionTab extends OrcaRuntimeWi
       return finishCommittedClose()
     } else if (tab.type === 'browser') {
       // Client-hosted, offscreen and renderer browser pages each own their retirement path.
-      const clientPage = tab.browserPageId
-        ? getRuntimeBrowserPageRegistry(this).getPage(tab.browserPageId)
-        : undefined
+      const pageId = tab.browserPageId
+      const clientPage = pageId ? getRuntimeBrowserPageRegistry(this).getPage(pageId) : undefined
       if (clientPage) {
         // The workspace the page runs in: a teammate's page runs in the Home.
         await this.browserTabClose({
           worktree: `id:${toWireWorkspaceId(clientPage.workspaceId)}`,
           page: clientPage.browserPageId
         })
-      } else if (this.isOffscreenMobileSessionBrowserTab(snapshot, tab)) {
-        await this.offscreenBrowserBackend!.closeTab(tab.browserPageId!).catch(() => {})
-        this.retireRuntimeOwnedBrowserSessionTab(worktreeId, tab.browserPageId!)
-      } else {
-        if (!windowOwns(worktreeId) || !this.notifier?.closeSessionTab) {
-          throw new Error('runtime_unavailable')
+      } else if (await tryCloseRuntimeBrowserEngineTab(this, worktreeId, pageId)) {
+        return finishCommittedClose()
+      } else if (pageId && browserPopupPageWebContentsId(pageId) !== null) {
+        if (this.agentBrowserBridge?.getRegisteredTabs(worktreeId).has(pageId)) {
+          await this.agentBrowserBridge.closePopupPage?.(pageId).catch(() => {})
         }
+        this.retireRuntimeOwnedBrowserSessionTab(worktreeId, pageId)
+      } else if (this.isOffscreenMobileSessionBrowserTab(snapshot, tab)) {
+        await this.offscreenBrowserBackend!.closeTab(pageId!).catch(() => {})
+        this.retireRuntimeOwnedBrowserSessionTab(worktreeId, pageId!)
+      } else if (!windowOwns(worktreeId) || !this.notifier?.closeSessionTab) {
+        throw new Error('runtime_unavailable')
+      } else {
         await this.notifier.closeSessionTab(tab.id, worktreeId)
       }
     } else if (tab.type === 'agent-session') {
