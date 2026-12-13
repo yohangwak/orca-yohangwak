@@ -64,6 +64,11 @@ try {
   }
   Set-Content -Path (Join-Path $StagingDir '.custom-release-tag') -Value $Tag -NoNewline
 
+  # Preserve this updater script if someone placed it inside $InstallDir.
+  if ($PSCommandPath -and $PSCommandPath.StartsWith($InstallDir, [System.StringComparison]::OrdinalIgnoreCase)) {
+    Copy-Item -Path $PSCommandPath -Destination (Join-Path $StagingDir (Split-Path $PSCommandPath -Leaf)) -Force
+  }
+
   if (Test-Path $BackupDir) { Remove-Item $BackupDir -Recurse -Force }
   if (Test-Path $InstallDir) {
     Move-Item -Path $InstallDir -Destination $BackupDir -Force
