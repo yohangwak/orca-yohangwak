@@ -1708,7 +1708,10 @@
       "agent": "Agent",
       "addProject": "Add project…",
       "searchProjects": "Search projects",
-      "searchHosts": "Search hosts"
+      "searchHosts": "Search hosts",
+      "recentProjects": "Recent",
+      "allProjects": "Projects",
+      "folderProjects": "Folders"
     },
     "pickerListDrawer": {
       "noMatches": "No matches"

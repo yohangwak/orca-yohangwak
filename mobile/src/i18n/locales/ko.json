@@ -1905,7 +1905,15 @@
       "agent": "에이전트",
       "project": "프로젝트",
       "runOn": "실행 위치",
-      "addProject": "프로젝트 추가…"
+      "addProject": "프로젝트 추가…",
+      "searchProjects": "프로젝트 검색",
+      "searchHosts": "호스트 검색",
+      "recentProjects": "최근",
+      "allProjects": "프로젝트",
+      "folderProjects": "폴더"
+    },
+    "pickerListDrawer": {
+      "noMatches": "일치하는 항목 없음"
     },
     "newWorktreeProjectTargetFields": {
       "project": "프로젝트",

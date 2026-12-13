@@ -26,11 +26,7 @@ import {
   type MobileWorkspaceRepo,
   type NewWorktreeModalProps
 } from '../forms/new-worktree-modal-types'
-import {
-  buildNewWorkspaceRunTargetOptions,
-  getNewWorkspaceRunTarget
-} from '../../source-selection/presentation/new-workspace-project-targets'
-import { useRecentProjectPickerItems } from './use-recent-project-picker-items'
+import { useNewWorkspaceProjectPicker } from './use-new-workspace-project-picker'
 import { NewWorktreeFormSheet } from '../forms/NewWorktreeFormSheet'
 import { NewWorktreeModalDrawers } from './NewWorktreeModalDrawers'
 import { useNewWorkspaceAgentSelection } from '../runtime/use-new-workspace-agent-selection'
@@ -265,22 +261,24 @@ function NewWorktreeModalContent(props: NewWorktreeModalProps) {
       })),
     [hostRepos]
   )
-  const { projectPickerItems, selectedProjectId, selectedProject } = useRecentProjectPickerItems({
+  const {
+    projectPickerItems,
+    recentProjectIds,
+    selectedProjectId,
+    selectedProject,
+    runTargetPickerItems,
+    selectedRunTarget
+  } = useNewWorkspaceProjectPicker({
     repos,
+    groupCount: groupPick.options.length,
     selectedRepo,
     preferredProjectHostId: desktopDefaultHost.preferredProjectHostId,
-    t,
-    projectDrawerOpen: navigation.drawerView === 'project',
-    projectActivity
+    projectActivity,
+    projectDrawerOpen: visible && navigation.drawerView === 'project',
+    hostPlatform,
+    hostLabelById,
+    t
   })
-  const runTargetPickerItems = useMemo(
-    () =>
-      buildNewWorkspaceRunTargetOptions(repos, selectedProjectId, t, hostPlatform, hostLabelById),
-    [hostLabelById, hostPlatform, repos, selectedProjectId, t]
-  )
-  const selectedRunTarget = selectedRepo
-    ? getNewWorkspaceRunTarget(selectedRepo, t, hostPlatform, hostLabelById)
-    : null
   const needsSetupChoice = Boolean(setupScript.setupCommand) && setupScript.setupRunPolicy === 'ask'
   const canCreate =
     selectedRepo != null &&
@@ -390,6 +388,7 @@ function NewWorktreeModalContent(props: NewWorktreeModalProps) {
         jiraSites={runtime.jiraConnection.sites}
         sshReady={!executionTarget.sshGate.requiresConnection}
         projectPickerItems={projectPickerItems}
+        recentProjectIds={recentProjectIds}
         groupPickerItems={groupPick.options}
         selectedProjectId={groupPick.pickedName ? groupPick.selectedOptionId : selectedProjectId}
         runTargetPickerItems={runTargetPickerItems}

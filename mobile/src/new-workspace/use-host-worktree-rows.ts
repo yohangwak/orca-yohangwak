@@ -4,18 +4,18 @@ import { hostQueryOptions, useHostQuery } from '../query/host-query'
 import { subscribeSharedClientEvents } from '../transport/connection/shared-client-events'
 import type { RpcClient } from '../transport/rpc/rpc-client-contract'
 import type { WorktreeCatalogSnapshot } from '../worktree/catalog/worktree-catalog-snapshot-client'
+import { relaysToServers } from '../worktree/execution-hosts/execution-host-scoped-rpc-client'
 import type { Worktree } from '../worktree/workspace-list/workspace-list-types'
 import {
   homeWorktreeCountsKey,
   HOST_LIST_POLL_MS,
   HOST_LIST_TARGET,
-  hostWorktreeCatalogKey,
   hostServerWorkspacesInput,
   hostServerWorkspacesQuery,
+  hostWorktreeCatalogKey,
   hostWorktreeCatalogQuery,
   NO_HOST_LIST_INPUT
 } from '../host-screen/catalog/host-list-queries'
-import { relaysToServers } from '../worktree/execution-hosts/execution-host-scoped-rpc-client'
 
 type WorktreeRow = Pick<
   Worktree,
@@ -250,7 +250,7 @@ export function useHostWorktreeRows(
   return rows
 }
 
-// The rows of the servers this desktop relays to, which the desktop's own catalog leaves out.
+// Relayed server workspaces omitted from the desktop's own catalog.
 export function useHostServerWorktreeRows(
   client: RpcClient | null,
   connected: boolean,
@@ -259,10 +259,13 @@ export function useHostServerWorktreeRows(
 ): readonly WorktreeRow[] {
   const { data } = useHostQuery(
     hostServerWorkspacesQuery,
-    { hostId, client: connected ? client : null },
+    { hostId, client },
     HOST_LIST_TARGET,
     hostServerWorkspacesInput(hostCapabilities),
-    { enabled: connected && client !== null && relaysToServers(client, hostCapabilities) }
+    {
+      enabled:
+        Boolean(hostId) && connected && client !== null && relaysToServers(client, hostCapabilities)
+    }
   )
   return data?.worktrees ?? NO_ROWS
 }
