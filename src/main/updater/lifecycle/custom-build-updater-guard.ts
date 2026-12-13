@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { createWriteStream } from 'node:fs'
+import { createWriteStream, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { app, shell, type BrowserWindow } from 'electron'
@@ -154,8 +154,10 @@ export class CustomSafeUpdaterSetup extends UpdaterSetup {
 
     this.customBuildInFlight = true
     let percent = 5
-    const logPath = join(tmpdir(), 'orca-custom-update.log')
+    const safeTmpDir = existsSync(tmpdir()) ? tmpdir() : '/tmp'
+    const logPath = join(safeTmpDir, 'orca-custom-update.log')
     const logStream = createWriteStream(logPath, { flags: 'w' })
+    logStream.on('error', () => {})
     let lastErrorLine = ''
     const emitProgress = (next: number): void => {
       percent = next
@@ -247,9 +249,12 @@ export class CustomSafeUpdaterSetup extends UpdaterSetup {
       return
     }
     this.quittingForUpdate = true
-    const swapLog = join(tmpdir(), 'orca-custom-swap.log')
+    const swapLog = join(existsSync(tmpdir()) ? tmpdir() : '/tmp', 'orca-custom-swap.log')
     const helperEnv = { ...process.env }
     delete helperEnv.ORCA_BACKGROUND_LAUNCH
+    if (helperEnv.TMPDIR?.includes('/oacp-')) {
+      delete helperEnv.TMPDIR
+    }
     const swapScript = [
       'pid="$1"; script="$2"; log="$3"',
       'i=0; while kill -0 "$pid" 2>/dev/null && [ "$i" -lt 100 ]; do sleep 0.3; i=$((i+1)); done',

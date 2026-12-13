@@ -8,6 +8,7 @@ set -euo pipefail
 
 export PATH="/opt/homebrew/bin:/opt/homebrew/opt/node@24/bin:/Users/yohan/Library/pnpm:/Users/yohan/.local/bin:$PATH"
 export TMPDIR="/private/tmp"
+export PYTHONDONTWRITEBYTECODE=1
 export ORCA_BACKGROUND_LAUNCH=1
 export CSC_IDENTITY_AUTO_DISCOVERY=false
 
@@ -113,7 +114,7 @@ resolve_merge_with_ai() {
   echo "==> Resolving merge conflicts with agy (gemini-4-neon-high subscription, ${target_tag}):"
   printf '  - %s\n' "${conflicts[@]}"
 
-  if ! python3 "${SCRIPT_DIR}/resolve-merge-with-agy.py" \
+  if ! python3 -B "${SCRIPT_DIR}/resolve-merge-with-agy.py" \
     --repo-dir "$REPO_DIR" \
     --target-tag "$target_tag"; then
     return 1
