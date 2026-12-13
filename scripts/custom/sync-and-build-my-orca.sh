@@ -239,8 +239,23 @@ elif [[ "$VERIFY_ONLY" -ne 1 ]]; then
   /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName Orca Custom" "$OUT_STAGE/Contents/Info.plist" 2>/dev/null \
     || /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string Orca Custom" "$OUT_STAGE/Contents/Info.plist"
 
-  codesign --force --deep --sign - "$OUT_STAGE"
-  codesign --force --sign - -r='designated => identifier "com.stablyai.orca"' "$OUT_STAGE"
+  SIGN_IDENTITY="${ORCA_CUSTOM_SIGN_IDENTITY:-}"
+  if [[ -z "$SIGN_IDENTITY" ]]; then
+    SIGN_IDENTITY="$(security find-identity -v -p codesigning 2>/dev/null \
+      | awk -F'"' '/Developer ID Application:/ {print $2; exit}')"
+  fi
+  if [[ -z "$SIGN_IDENTITY" ]]; then
+    SIGN_IDENTITY="$(security find-identity -v -p codesigning 2>/dev/null \
+      | awk -F'"' '/Apple Development:/ {print $2; exit}')"
+  fi
+  if [[ -n "$SIGN_IDENTITY" ]]; then
+    echo "==> Signing with certificate: ${SIGN_IDENTITY}"
+    codesign --force --deep --sign "$SIGN_IDENTITY" "$OUT_STAGE"
+  else
+    echo "==> Signing ad-hoc (no local code-signing certificate found)"
+    codesign --force --deep --sign - "$OUT_STAGE"
+    codesign --force --sign - -r='designated => identifier "com.stablyai.orca"' "$OUT_STAGE"
+  fi
   codesign --verify --deep --strict "$OUT_STAGE"
 
   if [[ "$STAGE_ONLY" -ne 1 ]]; then
@@ -277,7 +292,7 @@ if [[ "$VERIFY_ONLY" -ne 1 && "$INSTALL_STAGED" -ne 1 ]]; then
     exit 1
   fi
 fi
-if [[ "$DESIGNATED_REQ" != *'designated => identifier "com.stablyai.orca"'* ]]; then
+if [[ "$DESIGNATED_REQ" != *'identifier "com.stablyai.orca"'* ]]; then
   echo "ERROR: Designated requirement mismatch: $DESIGNATED_REQ" >&2
   exit 1
 fi
