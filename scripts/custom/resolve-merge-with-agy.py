@@ -55,7 +55,24 @@ def load_agy_helpers():
     return mod
 
 
-def build_prompt(repo_dir: Path, target_tag: str, conflicts: list[str]) -> str:
+def build_prompt(
+    repo_dir: Path,
+    target_tag: str,
+    conflicts: list[str],
+    fix_errors_text: str | None = None,
+) -> str:
+    if fix_errors_text is not None:
+        return (
+            f'You are in {repo_dir} on branch my-orca after resolving merge conflicts with upstream/main ({target_tag}).\n'
+            'Post-merge verification (typecheck / mobile typecheck / rpc-params-catalog / oxlint) failed with:\n\n'
+            f'{fix_errors_text[:12000]}\n\n'
+            'Fix ALL reported TypeScript, RPC catalog, and oxlint errors (including non-conflicted files whose '
+            'signatures changed upstream and oxlint max-lines violations via small helper extractions under src/ or mobile/).\n'
+            'Preserve BOTH upstream/main changes AND our my-orca custom PRs/patches '
+            '(including Quick Prompts mobile bar and custom-build updater guard).\n'
+            'Only edit/write files — do NOT run shell or git commands (the outer script will stage, re-verify, and commit).\n'
+            'When finished, reply concisely listing the files you edited.'
+        )
     files_list = '\n'.join(f'- {f}' for f in conflicts)
     return (
         f'You are in {repo_dir} on branch my-orca mid-merge with upstream/main ({target_tag}).\n'
@@ -73,21 +90,33 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--repo-dir', type=Path, required=True)
     parser.add_argument('--target-tag', required=True)
+    parser.add_argument('--fix-errors-file', type=Path, default=None)
     parser.add_argument('--model', default=MODEL)
     parser.add_argument('--timeout-min', type=float, default=20)
     args = parser.parse_args()
 
     repo_dir = args.repo_dir.resolve()
-    unmerged = subprocess.run(
-        ['git', '-C', str(repo_dir), 'diff', '--name-only', '--diff-filter=U'],
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-    conflicts = [line.strip() for line in unmerged.stdout.splitlines() if line.strip()]
-    if not conflicts:
-        print('resolve-merge-with-agy: no unmerged files found', file=sys.stderr)
-        return 0
+    fix_errors_text: str | None = None
+    conflicts: list[str] = []
+    if args.fix_errors_file is not None:
+        if not args.fix_errors_file.is_file():
+            print(f'resolve-merge-with-agy: missing errors file {args.fix_errors_file}', file=sys.stderr)
+            return 2
+        fix_errors_text = args.fix_errors_file.read_text(encoding='utf-8', errors='replace').strip()
+        if not fix_errors_text:
+            print('resolve-merge-with-agy: empty errors file', file=sys.stderr)
+            return 0
+    else:
+        unmerged = subprocess.run(
+            ['git', '-C', str(repo_dir), 'diff', '--name-only', '--diff-filter=U'],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        conflicts = [line.strip() for line in unmerged.stdout.splitlines() if line.strip()]
+        if not conflicts:
+            print('resolve-merge-with-agy: no unmerged files found', file=sys.stderr)
+            return 0
 
     agy = load_agy_helpers()
     for key in BILLED_ENV:
@@ -106,7 +135,7 @@ def main() -> int:
         if stop:
             raise agy.Failure(4, '중단 신호를 받았습니다')
 
-    prompt = build_prompt(repo_dir, args.target_tag, conflicts)
+    prompt = build_prompt(repo_dir, args.target_tag, conflicts, fix_errors_text)
     began = time.monotonic()
     with agy.review_lock(agy.LOCK_FILE, True, cancelled), tempfile.TemporaryDirectory(
         prefix='my-orca-merge-agy-'

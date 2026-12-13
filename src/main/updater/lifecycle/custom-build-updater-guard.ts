@@ -3,7 +3,11 @@ import { createWriteStream, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { app, shell, type BrowserWindow } from 'electron'
-import type { UpdateCheckOptions, UpdateStatus } from '../../../shared/updater/update-status-types'
+import type {
+  QuitAndInstallAdmission,
+  UpdateCheckOptions,
+  UpdateStatus
+} from '../../../shared/updater/update-status-types'
 import {
   checkLatestCustomTarget,
   CUSTOM_RELEASES_PAGE,
@@ -239,14 +243,16 @@ export class CustomSafeUpdaterSetup extends UpdaterSetup {
   override quitAndInstall(
     trigger: UpdateInstallTrigger,
     isCurrentTeamRestart?: () => boolean
-  ): void {
+  ): QuitAndInstallAdmission {
     if (!isCustomLocalBuild()) {
-      super.quitAndInstall(trigger, isCurrentTeamRestart)
-      return
+      return super.quitAndInstall(trigger, isCurrentTeamRestart)
     }
     const builderScript = getLocalBuilderScriptPath()
-    if (!this.customStagedReady || !builderScript || this.quittingForUpdate) {
-      return
+    if (this.quittingForUpdate) {
+      return { accepted: true, deferred: true }
+    }
+    if (!this.customStagedReady || !builderScript) {
+      return { accepted: false, reason: 'unsupported-install' }
     }
     this.quittingForUpdate = true
     const swapLog = join(existsSync(tmpdir()) ? tmpdir() : '/tmp', 'orca-custom-swap.log')
@@ -278,5 +284,6 @@ export class CustomSafeUpdaterSetup extends UpdaterSetup {
       .then(() => this.onBeforeQuitCleanup?.())
       .catch(() => {})
       .finally(launchAndQuit)
+    return { accepted: true }
   }
 }

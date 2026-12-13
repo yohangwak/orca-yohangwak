@@ -100,6 +100,60 @@ else
   LATEST_TAG="v${BASE_VER}"
 fi
 
+stage_merge_changes() {
+  local extra_paths=("$@")
+  for path in "${extra_paths[@]}"; do
+    [[ -z "$path" ]] && continue
+    git add -A -- "$path" || return 1
+  done
+  local status_paths=()
+  while IFS= read -r -d '' entry; do
+    local code="${entry:0:2}"
+    local path="${entry:3}"
+    if [[ "$code" == R* || "$code" == C* ]]; then
+      IFS= read -r -d '' _old_path || true
+    fi
+    [[ -n "$path" ]] && status_paths+=("$path")
+  done < <(git status --porcelain -z -- src mobile config || true)
+  for path in "${status_paths[@]}"; do
+    git add -A -- "$path" || return 1
+  done
+}
+
+verify_merge_tree() {
+  local err_log="$1"
+  : > "$err_log"
+  local failed=0
+
+  echo "==> Verifying AI-resolved merge (typecheck + mobile typecheck + rpc catalog + oxlint)..."
+  pnpm install --frozen-lockfile >>"$err_log" 2>&1 || failed=1
+  if ! pnpm run typecheck >>"$err_log" 2>&1; then
+    failed=1
+  fi
+  if ! pnpm -C mobile typecheck >>"$err_log" 2>&1; then
+    failed=1
+  fi
+  if ! pnpm run verify:rpc-params-catalog >>"$err_log" 2>&1; then
+    failed=1
+  fi
+
+  local lint_files=()
+  while IFS= read -r f; do
+    [[ -n "$f" && -f "$f" ]] && lint_files+=("$f")
+  done < <(git diff --cached --name-only --diff-filter=ACMR -- '*.ts' '*.tsx' '*.mts' '*.cts' '*.js' '*.mjs' '*.cjs' || true)
+  if [[ "${#lint_files[@]}" -gt 0 ]]; then
+    if ! pnpm exec oxlint "${lint_files[@]}" >>"$err_log" 2>&1; then
+      failed=1
+    fi
+  fi
+
+  if [[ "$failed" -ne 0 ]]; then
+    tail -n 120 "$err_log" >&2 || true
+    return 1
+  fi
+  return 0
+}
+
 resolve_merge_with_ai() {
   local target_tag="$1"
   local conflicts=()
@@ -120,40 +174,49 @@ resolve_merge_with_ai() {
     return 1
   fi
 
-  # Verify no git conflict markers remain in any conflicted file before staging.
-  local marker_hits=""
-  marker_hits="$(grep -nE '^(<{7}|={7}|>{7})' "${conflicts[@]}" 2>/dev/null || true)"
-  if [[ -n "$marker_hits" ]]; then
-    echo "ERROR: Conflict markers still remain after AI edit:" >&2
-    echo "$marker_hits" >&2
-    return 1
+  # Verify no git conflict markers remain in any existing conflicted file before staging.
+  local existing_conflicts=()
+  for f in "${conflicts[@]}"; do
+    [[ -f "$f" ]] && existing_conflicts+=("$f")
+  done
+  if [[ "${#existing_conflicts[@]}" -gt 0 ]]; then
+    local marker_hits=""
+    marker_hits="$(grep -nE '^(<{7}|={7}|>{7})' "${existing_conflicts[@]}" 2>/dev/null || true)"
+    if [[ -n "$marker_hits" ]]; then
+      echo "ERROR: Conflict markers still remain after AI edit:" >&2
+      echo "$marker_hits" >&2
+      return 1
+    fi
   fi
 
-  # Stage resolved conflict files + any modified/new helper files under src/ or mobile/ safely.
-  git add -- "${conflicts[@]}"
-  local extra_files=()
-  while IFS= read -r -d '' entry; do
-    local code="${entry:0:2}"
-    local path="${entry:3}"
-    if [[ "$code" == R* || "$code" == C* ]]; then
-      IFS= read -r -d '' _old_path || true
-    fi
-    [[ -n "$path" ]] && extra_files+=("$path")
-  done < <(git status --porcelain -z -- src mobile || true)
-  if [[ "${#extra_files[@]}" -gt 0 ]]; then
-    git add -- "${extra_files[@]}"
-  fi
+  # Stage resolved conflict files + any modified/new/deleted helper files under src/, mobile/, or config/.
+  stage_merge_changes "${conflicts[@]}" || return 1
 
   if [[ -n "$(git diff --name-only --diff-filter=U)" ]]; then
     echo "ERROR: Unresolved conflict files remain after staging." >&2
     return 1
   fi
 
-  echo "==> Verifying AI-resolved merge (typecheck + mobile typecheck + rpc catalog)..."
-  pnpm run typecheck
-  pnpm -C mobile typecheck
-  pnpm run verify:rpc-params-catalog
-  git commit -m "Merge upstream/main (${target_tag}) into my-orca"
+  local verify_err_log
+  verify_err_log="$(mktemp "${TMPDIR:-/tmp}/my-orca-merge-verify.XXXXXX.log")"
+  if ! verify_merge_tree "$verify_err_log"; then
+    echo "==> Verification failed after pass 1; running AI error-fix pass (gemini-4-neon-high)..."
+    if ! python3 -B "${SCRIPT_DIR}/resolve-merge-with-agy.py" \
+      --repo-dir "$REPO_DIR" \
+      --target-tag "$target_tag" \
+      --fix-errors-file "$verify_err_log"; then
+      rm -f "$verify_err_log"
+      return 1
+    fi
+    stage_merge_changes || { rm -f "$verify_err_log"; return 1; }
+    if ! verify_merge_tree "$verify_err_log"; then
+      rm -f "$verify_err_log"
+      return 1
+    fi
+  fi
+  rm -f "$verify_err_log"
+
+  git commit -m "Merge upstream/main (${target_tag}) into my-orca" || return 1
 }
 
 if [[ "$VERIFY_ONLY" -ne 1 && "$INSTALL_STAGED" -ne 1 && "$SYNC_UPSTREAM" -eq 1 ]]; then
@@ -172,6 +235,8 @@ if [[ "$VERIFY_ONLY" -ne 1 && "$INSTALL_STAGED" -ne 1 && "$SYNC_UPSTREAM" -eq 1 
         if ! resolve_merge_with_ai "${LATEST_TAG}"; then
           echo "ERROR: AI conflict resolution or verification failed; aborting merge cleanly." >&2
           git merge --abort || true
+          git reset --hard HEAD || true
+          git clean -fd -- src mobile config || true
           exit 1
         fi
       else
