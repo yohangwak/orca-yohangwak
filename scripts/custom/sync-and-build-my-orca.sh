@@ -75,9 +75,9 @@ if [[ "$CURRENT_BRANCH" != "my-orca" ]]; then
   exit 1
 fi
 
-# Never touch /Applications/Orca.app; only check whether Orca Custom.app itself is running when replacing it.
+# Never touch /Applications/Orca.app; only check the Orca Custom GUI binary (ignore persistent daemon-hosted orca-provider-exec wrappers).
 if [[ "$VERIFY_ONLY" -ne 1 && "$STAGE_ONLY" -ne 1 && "$FORCE_REPLACE" -ne 1 ]]; then
-  if pgrep -f '/Applications/Orca Custom\.app/Contents/MacOS/' >/dev/null 2>&1; then
+  if pgrep -f '^/Applications/Orca Custom\.app/Contents/MacOS/Orca($| )' >/dev/null 2>&1; then
     echo "ERROR: /Applications/Orca Custom.app is currently running. Quit it (Cmd+Q) first, use --stage-only, or pass --force." >&2
     exit 1
   fi
