@@ -153,7 +153,7 @@ export function MobileNativeChatQuickPromptsBar({
 
 const stylesSheet = themedStyleSheet((colors) => ({
   wrapper: {
-    marginBottom: spacing.xs
+    marginBottom: spacing.sm + spacing.xxs
   },
   row: {
     flexDirection: 'row',

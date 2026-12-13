@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs'
+import { existsSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
@@ -31,6 +31,7 @@ type GitHubReleaseEntry = {
   draft?: boolean
   prerelease?: boolean
   html_url?: string
+  published_at?: string
 }
 
 function parseSemverCore(raw: string): [number, number, number] | null {
@@ -92,6 +93,16 @@ async function fetchJsonWithTimeout(url: string): Promise<unknown> {
   }
 }
 
+const SAME_VERSION_PUBLISH_SKEW_MS = 2 * 60 * 1000
+
+function getLocalExecutableMtimeMs(): number | null {
+  try {
+    return statSync(process.execPath).mtimeMs
+  } catch {
+    return null
+  }
+}
+
 export async function checkLatestCustomTarget(
   currentVersion: string,
   hasLocalBuilder: boolean
@@ -135,8 +146,15 @@ export async function checkLatestCustomTarget(
   const cmp = compareSemverCore(latestCore, currentCore)
   const latestSha = parseCustomSha(latest.tag_name)
   const currentSha = parseCustomSha(currentVersion)
-  const newer =
-    cmp > 0 || (cmp === 0 && Boolean(latestSha && currentSha && latestSha !== currentSha))
+  const publishedMs = latest.published_at ? Date.parse(latest.published_at) : Number.NaN
+  const localMtimeMs = getLocalExecutableMtimeMs()
+  const sameCoreIsNewer =
+    cmp === 0 &&
+    Boolean(latestSha && currentSha && latestSha !== currentSha) &&
+    (Number.isNaN(publishedMs) ||
+      localMtimeMs === null ||
+      publishedMs > localMtimeMs + SAME_VERSION_PUBLISH_SKEW_MS)
+  const newer = cmp > 0 || sameCoreIsNewer
   return newer
     ? {
         available: true,

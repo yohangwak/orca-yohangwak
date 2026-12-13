@@ -107,6 +107,7 @@ export class CustomSafeUpdaterSetup extends UpdaterSetup {
       return
     }
     this.getMainWindow = opts?.getMainWindow ?? (mainWindow ? () => mainWindow : this.getMainWindow)
+    this.onBeforeQuitCleanup = opts?.onBeforeQuit ?? null
     this.getAutomaticUpdateMode = opts?.getAutomaticUpdateMode ?? null
     this.getAutomaticUpdates = opts?.getAutomaticUpdates ?? null
     this.armCustomBackgroundChecks()
@@ -210,7 +211,9 @@ export class CustomSafeUpdaterSetup extends UpdaterSetup {
           {
             state: 'downloaded',
             version,
-            releaseUrl: this.customReleaseUrl
+            releaseUrl: this.customReleaseUrl,
+            // Prevent UpdateCard from force-quitting mid-chat the instant a 5-min build completes.
+            automaticDownload: true
           },
           { force: true }
         )
@@ -240,16 +243,35 @@ export class CustomSafeUpdaterSetup extends UpdaterSetup {
       return
     }
     const builderScript = getLocalBuilderScriptPath()
-    if (!this.customStagedReady || !builderScript) {
+    if (!this.customStagedReady || !builderScript || this.quittingForUpdate) {
       return
     }
-    const swapCmd = `sleep 1.5; "${builderScript}" --install-staged && open -a "Orca Custom"`
-    const helper = spawn('/bin/sh', ['-c', swapCmd], {
-      detached: true,
-      stdio: 'ignore',
-      env: { ...process.env, ORCA_BACKGROUND_LAUNCH: '1' }
-    })
-    helper.unref()
-    app.quit()
+    this.quittingForUpdate = true
+    const swapLog = join(tmpdir(), 'orca-custom-swap.log')
+    const helperEnv = { ...process.env }
+    delete helperEnv.ORCA_BACKGROUND_LAUNCH
+    const swapScript = [
+      'pid="$1"; script="$2"; log="$3"',
+      'i=0; while kill -0 "$pid" 2>/dev/null && [ "$i" -lt 100 ]; do sleep 0.3; i=$((i+1)); done',
+      'j=0; while pgrep -f "/Applications/Orca Custom\\.app/Contents/MacOS/" >/dev/null 2>&1 && [ "$j" -lt 20 ]; do sleep 0.3; j=$((j+1)); done',
+      '"$script" --install-staged >"$log" 2>&1 && open -a "Orca Custom"'
+    ].join('\n')
+    const launchAndQuit = (): void => {
+      const helper = spawn(
+        '/bin/sh',
+        ['-c', swapScript, 'orca-custom-swap', String(process.pid), builderScript, swapLog],
+        {
+          detached: true,
+          stdio: 'ignore',
+          env: helperEnv
+        }
+      )
+      helper.unref()
+      app.quit()
+    }
+    Promise.resolve()
+      .then(() => this.onBeforeQuitCleanup?.())
+      .catch(() => {})
+      .finally(launchAndQuit)
   }
 }

@@ -1,0 +1,178 @@
+#!/usr/bin/env python3
+"""Resolve my-orca merge conflicts using official `agy -p` (subscription only, gemini-4-neon-high).
+
+Follows `infra/agent-tooling.md` ("agy 안전 사용"):
+- Reuses prereview-gemini.py global lock, quota snapshot/reset check, running quota guard (5h 85% / weekly 70%),
+  subagent/workflow detection, and 403/PERMISSION_DENIED immediate stop (no retries).
+- Strips billed API keys from child env and passes per-run `--settings` with `useG1Credits: false`.
+- Grants file read/edit tools inside `--sandbox` only; denies shell/git/gh/ssh/subagent/workflow so
+  the caller shell script performs conflict-marker verification, `git add`, typecheck, and `git commit`.
+"""
+import argparse
+from datetime import datetime, timezone
+import importlib.util
+import json
+import os
+from pathlib import Path
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+
+PREREVIEW_MODULE_PATH = Path.home() / 'Repos' / 'yohangwak' / 'ai-assistant' / 'bin' / 'prereview-gemini.py'
+MODEL = 'gemini-4-neon-high'
+EFFORT = 'high'
+BILLED_ENV = (
+    'GEMINI_API_KEY',
+    'GOOGLE_API_KEY',
+    'GOOGLE_APPLICATION_CREDENTIALS',
+    'GOOGLE_GENAI_USE_VERTEXAI',
+)
+SETTINGS = {
+    'useG1Credits': False,
+    'toolPermission': 'proceed-in-sandbox',
+    'permissions': {
+        'allow': ['read_file', 'list_dir', 'find_by_name', 'grep_search', 'edit_file', 'write_file'],
+        'deny': [
+            'invoke_subagent',
+            'run_workflow',
+            'run_command',
+            'command(git)',
+            'command(gh)',
+            'command(ssh)',
+        ],
+    },
+}
+
+
+def load_agy_helpers():
+    if not PREREVIEW_MODULE_PATH.is_file():
+        raise RuntimeError(f'Missing helper module: {PREREVIEW_MODULE_PATH}')
+    spec = importlib.util.spec_from_file_location('prereview_gemini', PREREVIEW_MODULE_PATH)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def build_prompt(repo_dir: Path, target_tag: str, conflicts: list[str]) -> str:
+    files_list = '\n'.join(f'- {f}' for f in conflicts)
+    return (
+        f'You are in {repo_dir} on branch my-orca mid-merge with upstream/main ({target_tag}).\n'
+        f'Unmerged conflicted files:\n{files_list}\n\n'
+        'Resolve ALL git conflict markers (<<<<<<<, =======, >>>>>>>) in the unmerged files above.\n'
+        'Preserve BOTH upstream/main changes AND our my-orca custom PRs/patches '
+        '(including Quick Prompts mobile bar and custom-build updater guard).\n'
+        'Respect oxlint max-lines (300/400 lines) by extracting small helper modules under src/ or mobile/ if needed.\n'
+        'Only edit/write files — do NOT run shell or git commands (the outer script will run git add, typecheck, lint, and commit).\n'
+        'When finished, reply concisely listing the files you edited.'
+    )
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--repo-dir', type=Path, required=True)
+    parser.add_argument('--target-tag', required=True)
+    parser.add_argument('--model', default=MODEL)
+    parser.add_argument('--timeout-min', type=float, default=20)
+    args = parser.parse_args()
+
+    repo_dir = args.repo_dir.resolve()
+    unmerged = subprocess.run(
+        ['git', '-C', str(repo_dir), 'diff', '--name-only', '--diff-filter=U'],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    conflicts = [line.strip() for line in unmerged.stdout.splitlines() if line.strip()]
+    if not conflicts:
+        print('resolve-merge-with-agy: no unmerged files found', file=sys.stderr)
+        return 0
+
+    agy = load_agy_helpers()
+    for key in BILLED_ENV:
+        os.environ.pop(key, None)
+
+    stop = False
+
+    def handle_signal(_sig, _frame):
+        nonlocal stop
+        stop = True
+
+    signal.signal(signal.SIGTERM, handle_signal)
+    signal.signal(signal.SIGINT, handle_signal)
+
+    def cancelled():
+        if stop:
+            raise agy.Failure(4, '중단 신호를 받았습니다')
+
+    prompt = build_prompt(repo_dir, args.target_tag, conflicts)
+    began = time.monotonic()
+    with agy.review_lock(agy.LOCK_FILE, True, cancelled), tempfile.TemporaryDirectory(
+        prefix='my-orca-merge-agy-'
+    ) as tmp:
+        settings_path = Path(tmp) / 'settings.json'
+        agy.write_new(settings_path, json.dumps(SETTINGS).encode())
+        before = agy.quota_snapshot(repo_dir, agy.run_process, cancelled)
+        output = agy.ReviewOutput(before)
+        start = datetime.now(timezone.utc)
+        next_poll = time.monotonic()
+
+        def monitor():
+            nonlocal next_poll
+            cancelled()
+            now = time.monotonic()
+            if agy.QUOTA_MIRROR is not None and now >= next_poll:
+                next_poll = now + 1
+                sample = agy.live_quota(agy.QUOTA_MIRROR, start)
+                if sample:
+                    output.check_running_quota(sample)
+
+        command = [
+            'agy',
+            '-p',
+            prompt,
+            '--model',
+            args.model,
+            '--effort',
+            EFFORT,
+            '--sandbox',
+            '--settings',
+            str(settings_path),
+            '--output-format',
+            'stream-json',
+        ]
+        try:
+            rc = agy.run_process(
+                command,
+                cwd=repo_dir,
+                timeout=args.timeout_min * 60,
+                on_line=output.line,
+                on_idle=monitor,
+            )
+            text, _tokens = output.response(rc)
+        except agy.Failure as exc:
+            print(f'resolve-merge-with-agy: {exc}', file=sys.stderr)
+            return exc.code
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            print(f'resolve-merge-with-agy: agy 실행 실패 또는 시간 초과: {exc}', file=sys.stderr)
+            return 4
+
+        try:
+            after = agy.quota_snapshot(repo_dir, agy.run_process, cancelled)
+            agy.compare_reset(before, after)
+        except agy.Failure as exc:
+            print(f'resolve-merge-with-agy: {exc}', file=sys.stderr)
+            return exc.code
+
+    print(
+        f'resolve-merge-with-agy: {args.model} (--effort {EFFORT}) 완료 ({time.monotonic() - began:.0f}초)',
+        file=sys.stderr,
+    )
+    if text:
+        print(text)
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

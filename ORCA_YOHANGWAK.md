@@ -37,7 +37,7 @@ Download from [Releases](https://github.com/yohangwak/orca-yohangwak/releases/la
   xattr -cr "/Applications/Orca Custom.app"
   ```
 - **Windows (x64)**:
-  - **Side-by-side portable (recommended)**: Extract `orca-yohangwak-win-x64-portable.zip` to `%LOCALAPPDATA%\Programs\orca-custom\` and launch `Orca.exe`.
+  - **Side-by-side portable (recommended)**: Extract `orca-yohangwak-win-x64-portable.zip` to `%LOCALAPPDATA%\Programs\orca-custom\` and launch `Orca.exe`. To update in one click later, run `powershell -ExecutionPolicy Bypass -File scripts/custom/update-orca-custom.ps1 -Launch`.
   - **Installer**: Run `orca-yohangwak-win-x64-setup.exe` (unsigned; SmartScreen requires one-time _More info → Run anyway_).
 
 ## License

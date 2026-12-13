@@ -1,0 +1,367 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Sync my-orca with upstream/main (optionally resolving merge conflicts with AI),
+# build Apple Silicon Orca Custom.app stamped with the latest stable upstream semver,
+# sign & verify it, install or stage locally, and optionally deploy to Mac-Office/MacBook
+# and push a release tag to yohangwak/orca-yohangwak (triggering Windows + macOS CI releases).
+
+export PATH="/opt/homebrew/bin:/opt/homebrew/opt/node@24/bin:/Users/yohan/Library/pnpm:/Users/yohan/.local/bin:$PATH"
+export TMPDIR="/private/tmp"
+export ORCA_BACKGROUND_LAUNCH=1
+export CSC_IDENTITY_AUTO_DISCOVERY=false
+
+SCRIPT_SOURCE="${BASH_SOURCE[0]}"
+while [[ -L "$SCRIPT_SOURCE" ]]; do
+  SCRIPT_LINK="$(readlink "$SCRIPT_SOURCE")"
+  if [[ "$SCRIPT_LINK" == /* ]]; then
+    SCRIPT_SOURCE="$SCRIPT_LINK"
+  else
+    SCRIPT_SOURCE="$(cd "$(dirname "$SCRIPT_SOURCE")" && pwd)/$SCRIPT_LINK"
+  fi
+done
+SCRIPT_DIR="$(cd "$(dirname "$SCRIPT_SOURCE")" && pwd)"
+REPO_DIR="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+TARGET_APP="/Applications/Orca Custom.app"
+STAGING_APP="/Applications/.Orca Custom.app.staging"
+PREPARED_APP="${REPO_DIR}/dist/Orca Custom.app"
+REMOTE_MACS=("Mac-Office" "MacBook")
+CUSTOM_REMOTE="custom"
+CUSTOM_REPO_SLUG="yohangwak/orca-yohangwak"
+
+SYNC_UPSTREAM=1
+AI_RESOLVE=0
+DEPLOY_ALL=0
+FORCE_REPLACE=0
+VERIFY_ONLY=0
+STAGE_ONLY=0
+INSTALL_STAGED=0
+
+usage() {
+  cat <<'EOF'
+Usage: update-orca-custom [options]
+
+Options:
+  --no-sync         Skip git fetch/merge from upstream/main and rebuild current HEAD.
+  --ai-resolve      On merge conflict with upstream/main, invoke agy (gemini-4-neon-high subscription) to resolve + verify before aborting.
+  --stage-only      Build, sign, and verify into dist/Orca Custom.app without touching /Applications/Orca Custom.app.
+  --install-staged  Atomically install the already-built dist/Orca Custom.app into /Applications/Orca Custom.app.
+  --deploy-all      Deploy built Orca Custom.app to Mac-Office & MacBook (if reachable) and push release tag to yohangwak/orca-yohangwak.
+  --force           Replace /Applications/Orca Custom.app even if it appears to be running.
+  --verify-only     Verify currently installed /Applications/Orca Custom.app without building.
+  -h, --help        Show this help.
+EOF
+}
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --no-sync) SYNC_UPSTREAM=0; shift ;;
+    --ai-resolve) AI_RESOLVE=1; shift ;;
+    --deploy-all) DEPLOY_ALL=1; shift ;;
+    --stage-only) STAGE_ONLY=1; shift ;;
+    --install-staged) INSTALL_STAGED=1; shift ;;
+    --force) FORCE_REPLACE=1; shift ;;
+    --verify-only) VERIFY_ONLY=1; shift ;;
+    -h|--help) usage; exit 0 ;;
+    *) echo "Unknown option: $1" >&2; usage >&2; exit 2 ;;
+  esac
+done
+
+cd "$REPO_DIR"
+
+CURRENT_BRANCH="$(git rev-parse --abbrev-ref HEAD)"
+if [[ "$CURRENT_BRANCH" != "my-orca" ]]; then
+  echo "ERROR: Expected branch 'my-orca', found '$CURRENT_BRANCH' in $REPO_DIR" >&2
+  exit 1
+fi
+
+# Never touch /Applications/Orca.app; only check whether Orca Custom.app itself is running when replacing it.
+if [[ "$VERIFY_ONLY" -ne 1 && "$STAGE_ONLY" -ne 1 && "$FORCE_REPLACE" -ne 1 ]]; then
+  if pgrep -f '/Applications/Orca Custom\.app/Contents/MacOS/' >/dev/null 2>&1; then
+    echo "ERROR: /Applications/Orca Custom.app is currently running. Quit it (Cmd+Q) first, use --stage-only, or pass --force." >&2
+    exit 1
+  fi
+fi
+
+# Resolve latest stable desktop release tag (e.g. v1.4.308 -> 1.4.308).
+LATEST_TAG=""
+if command -v gh >/dev/null 2>&1; then
+  LATEST_TAG="$(gh release list --repo stablyai/orca --exclude-pre-releases --limit 15 --json tagName \
+    --jq '[.[] | select(.tagName | test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))][0].tagName' 2>/dev/null || true)"
+fi
+if [[ -z "$LATEST_TAG" ]]; then
+  LATEST_TAG="$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true)"
+fi
+if [[ -n "$LATEST_TAG" ]]; then
+  BASE_VER="${LATEST_TAG#v}"
+else
+  BASE_VER="$(node -p "JSON.parse(require('node:fs').readFileSync('package.json','utf8')).version")"
+  LATEST_TAG="v${BASE_VER}"
+fi
+
+resolve_merge_with_ai() {
+  local target_tag="$1"
+  local conflicts=()
+  while IFS= read -r f; do
+    [[ -n "$f" ]] && conflicts+=("$f")
+  done < <(git diff --name-only --diff-filter=U || true)
+
+  if [[ "${#conflicts[@]}" -eq 0 ]]; then
+    return 0
+  fi
+
+  echo "==> Resolving merge conflicts with agy (gemini-4-neon-high subscription, ${target_tag}):"
+  printf '  - %s\n' "${conflicts[@]}"
+
+  if ! python3 "${SCRIPT_DIR}/resolve-merge-with-agy.py" \
+    --repo-dir "$REPO_DIR" \
+    --target-tag "$target_tag"; then
+    return 1
+  fi
+
+  # Verify no git conflict markers remain in any conflicted file before staging.
+  local marker_hits=""
+  marker_hits="$(grep -nE '^(<{7}|={7}|>{7})' "${conflicts[@]}" 2>/dev/null || true)"
+  if [[ -n "$marker_hits" ]]; then
+    echo "ERROR: Conflict markers still remain after AI edit:" >&2
+    echo "$marker_hits" >&2
+    return 1
+  fi
+
+  # Stage resolved conflict files + any modified/new helper files under src/ or mobile/ safely.
+  git add -- "${conflicts[@]}"
+  local extra_files=()
+  while IFS= read -r -d '' entry; do
+    local code="${entry:0:2}"
+    local path="${entry:3}"
+    if [[ "$code" == R* || "$code" == C* ]]; then
+      IFS= read -r -d '' _old_path || true
+    fi
+    [[ -n "$path" ]] && extra_files+=("$path")
+  done < <(git status --porcelain -z -- src mobile || true)
+  if [[ "${#extra_files[@]}" -gt 0 ]]; then
+    git add -- "${extra_files[@]}"
+  fi
+
+  if [[ -n "$(git diff --name-only --diff-filter=U)" ]]; then
+    echo "ERROR: Unresolved conflict files remain after staging." >&2
+    return 1
+  fi
+
+  echo "==> Verifying AI-resolved merge (typecheck + mobile typecheck + rpc catalog)..."
+  pnpm run typecheck
+  pnpm -C mobile typecheck
+  pnpm run verify:rpc-params-catalog
+  git commit -m "Merge upstream/main (${target_tag}) into my-orca"
+}
+
+if [[ "$VERIFY_ONLY" -ne 1 && "$INSTALL_STAGED" -ne 1 && "$SYNC_UPSTREAM" -eq 1 ]]; then
+  if [[ -n "$(git status --porcelain)" ]]; then
+    echo "ERROR: Working tree is dirty. Commit/stash changes or re-run with --no-sync." >&2
+    git status -sb >&2
+    exit 1
+  fi
+  echo "==> Fetching upstream/main..."
+  git fetch upstream main
+  BEHIND_COUNT="$(git rev-list --count HEAD..upstream/main)"
+  if [[ "$BEHIND_COUNT" -gt 0 ]]; then
+    echo "==> Merging $BEHIND_COUNT commits from upstream/main (${LATEST_TAG})..."
+    if ! git merge --no-ff upstream/main -m "Merge upstream/main (${LATEST_TAG}) into my-orca"; then
+      if [[ "$AI_RESOLVE" -eq 1 ]]; then
+        if ! resolve_merge_with_ai "${LATEST_TAG}"; then
+          echo "ERROR: AI conflict resolution or verification failed; aborting merge cleanly." >&2
+          git merge --abort || true
+          exit 1
+        fi
+      else
+        echo "ERROR: Merge conflict while syncing upstream/main. Resolve conflicts in $REPO_DIR (or re-run with --ai-resolve)." >&2
+        exit 1
+      fi
+    fi
+  else
+    echo "==> my-orca is already up to date with upstream/main."
+  fi
+fi
+
+SHORT_SHA="$(git rev-parse --short=12 HEAD)"
+BUILD_VER="${BASE_VER}+custom.${SHORT_SHA}"
+RELEASE_TAG="v${BASE_VER}-custom.${SHORT_SHA}"
+
+if [[ "$INSTALL_STAGED" -eq 1 ]]; then
+  if [[ ! -d "$PREPARED_APP" ]]; then
+    echo "ERROR: Staged app not found at $PREPARED_APP. Run with --stage-only first." >&2
+    exit 1
+  fi
+  echo "==> Installing staged ${PREPARED_APP} -> ${TARGET_APP}..."
+  rm -rf "$STAGING_APP"
+  ditto "$PREPARED_APP" "$STAGING_APP"
+  codesign --verify --deep --strict "$STAGING_APP"
+  rm -rf "$TARGET_APP"
+  mv "$STAGING_APP" "$TARGET_APP"
+  rm -rf "$PREPARED_APP"
+elif [[ "$VERIFY_ONLY" -ne 1 ]]; then
+  echo "==> Building Orca Custom ${BUILD_VER} (HEAD ${SHORT_SHA})..."
+
+  echo "==> Syncing workspace dependencies..."
+  pnpm install --frozen-lockfile
+  pnpm -C mobile install --frozen-lockfile
+
+  echo "==> Building desktop + mobile-web + native..."
+  pnpm run build:desktop
+  pnpm run build:native
+  pnpm run ensure:electron-runtime
+
+  echo "==> Packaging macOS arm64 app bundle..."
+  rm -rf dist/mac-arm64/Orca.app
+  ORCA_BUILD_COMMIT="$SHORT_SHA" \
+  ORCA_LOCAL_BUILD_VERSION="$BUILD_VER" \
+    pnpm exec electron-builder --config config/electron-builder.config.cjs --mac --arm64 --dir
+
+  if [[ ! -d "dist/mac-arm64/Orca.app" ]]; then
+    echo "ERROR: Packaged app not found at dist/mac-arm64/Orca.app" >&2
+    exit 1
+  fi
+
+  OUT_STAGE="$STAGING_APP"
+  if [[ "$STAGE_ONLY" -eq 1 ]]; then
+    OUT_STAGE="$PREPARED_APP"
+  else
+    cleanup_staging() {
+      rm -rf "$STAGING_APP"
+    }
+    trap cleanup_staging EXIT
+  fi
+
+  echo "==> Staging and signing ${OUT_STAGE}..."
+  rm -rf "$OUT_STAGE"
+  ditto "dist/mac-arm64/Orca.app" "$OUT_STAGE"
+
+  /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName Orca Custom" "$OUT_STAGE/Contents/Info.plist" 2>/dev/null \
+    || /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string Orca Custom" "$OUT_STAGE/Contents/Info.plist"
+
+  codesign --force --deep --sign - "$OUT_STAGE"
+  codesign --force --sign - -r='designated => identifier "com.stablyai.orca"' "$OUT_STAGE"
+  codesign --verify --deep --strict "$OUT_STAGE"
+
+  if [[ "$STAGE_ONLY" -ne 1 ]]; then
+    echo "==> Installing atomically to ${TARGET_APP}..."
+    rm -rf "$TARGET_APP"
+    mv "$OUT_STAGE" "$TARGET_APP"
+    trap - EXIT
+  fi
+fi
+
+VERIFY_APP="$TARGET_APP"
+if [[ "$STAGE_ONLY" -eq 1 ]]; then
+  VERIFY_APP="$PREPARED_APP"
+fi
+
+echo "==> Verifying bundle: ${VERIFY_APP}..."
+INSTALLED_DISPLAY="$(/usr/libexec/PlistBuddy -c "Print :CFBundleDisplayName" "$VERIFY_APP/Contents/Info.plist")"
+INSTALLED_ID="$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$VERIFY_APP/Contents/Info.plist")"
+INSTALLED_VER="$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$VERIFY_APP/Contents/Info.plist")"
+INSTALLED_BUILD="$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$VERIFY_APP/Contents/Info.plist")"
+DESIGNATED_REQ="$(codesign -d -r- "$VERIFY_APP" 2>&1 || true)"
+
+if [[ "$INSTALLED_DISPLAY" != "Orca Custom" ]]; then
+  echo "ERROR: CFBundleDisplayName mismatch: $INSTALLED_DISPLAY" >&2
+  exit 1
+fi
+if [[ "$INSTALLED_ID" != "com.stablyai.orca" ]]; then
+  echo "ERROR: CFBundleIdentifier mismatch: $INSTALLED_ID" >&2
+  exit 1
+fi
+if [[ "$VERIFY_ONLY" -ne 1 && "$INSTALL_STAGED" -ne 1 ]]; then
+  if [[ "$INSTALLED_VER" != "$BUILD_VER" || "$INSTALLED_BUILD" != "$BUILD_VER" ]]; then
+    echo "ERROR: Version mismatch (expected $BUILD_VER, got short=$INSTALLED_VER build=$INSTALLED_BUILD)" >&2
+    exit 1
+  fi
+fi
+if [[ "$DESIGNATED_REQ" != *'designated => identifier "com.stablyai.orca"'* ]]; then
+  echo "ERROR: Designated requirement mismatch: $DESIGNATED_REQ" >&2
+  exit 1
+fi
+
+codesign --verify --deep --strict "$VERIFY_APP"
+
+MOBILE_ASSETS_DIR="$VERIFY_APP/Contents/Resources/app.asar.unpacked/out/mobile-web/assets"
+if [[ ! -d "$MOBILE_ASSETS_DIR" ]]; then
+  echo "ERROR: Packaged mobile-web assets missing at $MOBILE_ASSETS_DIR" >&2
+  exit 1
+fi
+MOBILE_VERIFY_OUT="$(node -e '
+const fs = require("node:fs");
+const path = require("node:path");
+const zlib = require("node:zlib");
+const dir = process.argv[1];
+const files = fs.readdirSync(dir);
+let hitRpc = 0;
+let hitBar = 0;
+for (const name of files) {
+  if (!name.endsWith(".js") && !name.endsWith(".js.br")) continue;
+  const raw = fs.readFileSync(path.join(dir, name));
+  const text = name.endsWith(".br") ? zlib.brotliDecompressSync(raw).toString("utf8") : raw.toString("utf8");
+  if (text.includes("settings.getQuickPrompts")) hitRpc++;
+  if (text.includes("native-chat-quick-prompts-bar")) hitBar++;
+}
+console.log(`${files.length} ${hitRpc} ${hitBar}`);
+if (hitRpc < 1 || hitBar < 1) process.exit(1);
+' "$MOBILE_ASSETS_DIR")"
+read -r ASSET_COUNT HIT_RPC HIT_BAR <<<"$MOBILE_VERIFY_OUT"
+
+if [[ "$DEPLOY_ALL" -eq 1 && "$VERIFY_ONLY" -ne 1 ]]; then
+  echo "==> Deploying Orca Custom.app to remote Macs..."
+  APP_PARENT="$(dirname "$VERIFY_APP")"
+  APP_NAME="$(basename "$VERIFY_APP")"
+  for host in "${REMOTE_MACS[@]}"; do
+    if ssh -o BatchMode=yes -o ConnectTimeout=4 "$host" "true" >/dev/null 2>&1; then
+      echo "==> Deploying to ${host}..."
+      COPYFILE_DISABLE=1 tar -C "$APP_PARENT" -czf - "$APP_NAME" | ssh -o BatchMode=yes "$host" '
+        set -euo pipefail
+        rm -rf "/Applications/.Orca Custom.app.staging"
+        mkdir -p "/Applications/.Orca Custom.app.staging"
+        tar -C "/Applications/.Orca Custom.app.staging" -xzf -
+        xattr -cr "/Applications/.Orca Custom.app.staging/Orca Custom.app" 2>/dev/null || true
+        codesign --verify --deep --strict "/Applications/.Orca Custom.app.staging/Orca Custom.app"
+        rm -rf "/Applications/Orca Custom.app"
+        mv "/Applications/.Orca Custom.app.staging/Orca Custom.app" "/Applications/Orca Custom.app"
+        rmdir "/Applications/.Orca Custom.app.staging"
+        codesign --verify --deep --strict "/Applications/Orca Custom.app"
+      ' || echo "WARN: Failed deploying to ${host}; continuing." >&2
+    else
+      echo "WARN: ${host} unreachable over SSH; skipping." >&2
+    fi
+  done
+
+  if git remote get-url "$CUSTOM_REMOTE" >/dev/null 2>&1; then
+    echo "==> Pushing my-orca -> ${CUSTOM_REMOTE}/main and tag ${RELEASE_TAG} (triggers Windows + macOS CI release)..."
+    git push "$CUSTOM_REMOTE" HEAD:main
+    if ! git rev-parse -q --verify "refs/tags/${RELEASE_TAG}" >/dev/null; then
+      git tag "$RELEASE_TAG" HEAD
+    fi
+    git push "$CUSTOM_REMOTE" "refs/tags/${RELEASE_TAG}"
+
+    # Fallback dispatch if GitHub Actions did not trigger automatically on tag push.
+    if command -v gh >/dev/null 2>&1; then
+      sleep 6
+      TAG_RUN_COUNT="$(gh run list --repo "$CUSTOM_REPO_SLUG" --workflow custom-release.yml --limit 5 --json headBranch,headSha \
+        --jq "[.[] | select(.headBranch == \"${RELEASE_TAG}\" or .headSha == \"$(git rev-parse HEAD)\")] | length" 2>/dev/null || echo 0)"
+      if [[ "${TAG_RUN_COUNT:-0}" -eq 0 ]]; then
+        echo "==> Tag push did not trigger Actions yet; dispatching custom-release.yml for ${RELEASE_TAG}..."
+        gh workflow run custom-release.yml --repo "$CUSTOM_REPO_SLUG" --ref main -f tag="$RELEASE_TAG" || true
+      fi
+    fi
+  else
+    echo "WARN: Git remote '${CUSTOM_REMOTE}' not configured; skipping GitHub Release push." >&2
+  fi
+fi
+
+echo ""
+echo "DONE: ${VERIFY_APP}"
+echo "  Version:      ${INSTALLED_VER}"
+echo "  Bundle ID:    ${INSTALLED_ID} (Display: ${INSTALLED_DISPLAY})"
+echo "  Signature:    strict valid + designated => identifier \"com.stablyai.orca\""
+echo "  Mobile Web:   ${ASSET_COUNT} assets (hitRpc=${HIT_RPC}, hitBar=${HIT_BAR})"
+if [[ "$STAGE_ONLY" -eq 1 ]]; then
+  echo "  Next step:    Quit Orca Custom (Cmd+Q), then run: update-orca-custom --install-staged && open -a \"Orca Custom\""
+fi
