@@ -1,12 +1,15 @@
 import { existsSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join, win32 as win32Path } from 'node:path'
 
 const UPSTREAM_RELEASES_API = 'https://api.github.com/repos/stablyai/orca/releases?per_page=15'
 const CUSTOM_RELEASE_LATEST_API =
   'https://api.github.com/repos/yohangwak/orca-yohangwak/releases/latest'
 export const CUSTOM_RELEASES_PAGE = 'https://github.com/yohangwak/orca-yohangwak/releases/latest'
 const CUSTOM_FETCH_TIMEOUT_MS = 8_000
+const CUSTOM_MAC_ASSET_NAME = 'orca-yohangwak-mac-arm64.zip'
+const CUSTOM_WIN_PORTABLE_ASSET_NAME = 'orca-yohangwak-win-x64-portable.zip'
+const CUSTOM_WIN_SETUP_ASSET_NAME = 'orca-yohangwak-win-x64-setup.exe'
 
 const PROGRESS_STAGES: readonly (readonly [string, number])[] = [
   ['==> Fetching', 10],
@@ -23,7 +26,15 @@ const PROGRESS_STAGES: readonly (readonly [string, number])[] = [
 export type CustomReleaseCheck = {
   available: boolean
   version?: string
+  tagName?: string
   releaseUrl?: string
+  assetUrl?: string
+  assetName?: string
+}
+
+type GitHubReleaseAsset = {
+  name?: string
+  browser_download_url?: string
 }
 
 type GitHubReleaseEntry = {
@@ -32,6 +43,7 @@ type GitHubReleaseEntry = {
   prerelease?: boolean
   html_url?: string
   published_at?: string
+  assets?: GitHubReleaseAsset[]
 }
 
 function parseSemverCore(raw: string): [number, number, number] | null {
@@ -62,6 +74,108 @@ export function getLocalBuilderScriptPath(): string | null {
   }
   const candidate = join(homedir(), '.local', 'bin', 'update-orca-custom')
   return existsSync(candidate) ? candidate : null
+}
+
+export function getWindowsUpdaterScriptPath(
+  platform: NodeJS.Platform = process.platform,
+  localAppData = process.env.LOCALAPPDATA
+): string | null {
+  if (platform !== 'win32' || !localAppData) {
+    return null
+  }
+  const candidate = join(localAppData, 'Programs', 'orca-custom-updater', 'update-orca-custom.ps1')
+  return existsSync(candidate) ? candidate : null
+}
+
+export function isAllowedCustomAssetUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl)
+    if (parsed.protocol !== 'https:') {
+      return false
+    }
+    if (
+      parsed.hostname === 'github.com' &&
+      parsed.pathname.startsWith('/yohangwak/orca-yohangwak/releases/download/')
+    ) {
+      return true
+    }
+    return (
+      parsed.hostname === 'objects.githubusercontent.com' ||
+      parsed.hostname === 'release-assets.githubusercontent.com'
+    )
+  } catch {
+    return false
+  }
+}
+
+/** Resolve the running `.app` bundle path, refusing Official `Orca.app`. */
+export function resolveCustomAppBundlePath(
+  execPath = process.execPath,
+  platform: NodeJS.Platform = process.platform
+): string | null {
+  if (platform !== 'darwin') {
+    return null
+  }
+  const marker = '/Contents/MacOS/'
+  const idx = execPath.indexOf(marker)
+  if (idx <= 0) {
+    return null
+  }
+  const bundlePath = execPath.slice(0, idx)
+  const name = basename(bundlePath)
+  if (!name.toLowerCase().endsWith('.app') || !/custom/i.test(name)) {
+    return null
+  }
+  return bundlePath
+}
+
+/** Resolve the Windows side-by-side custom install dir, refusing Official `orca`. */
+export function resolveCustomWindowsInstallDir(
+  execPath = process.execPath,
+  platform: NodeJS.Platform = process.platform
+): string | null {
+  if (platform !== 'win32') {
+    return null
+  }
+  const dir = win32Path.dirname(execPath)
+  const leaf = win32Path.basename(dir)
+  if (!leaf || !/custom/i.test(leaf)) {
+    return null
+  }
+  return dir
+}
+
+export function selectPlatformReleaseAsset(
+  assets: readonly GitHubReleaseAsset[] | undefined,
+  opts: {
+    platform?: NodeJS.Platform
+    arch?: string
+    useWindowsPortable?: boolean
+  } = {}
+): { assetUrl: string; assetName: string } | null {
+  if (!Array.isArray(assets) || assets.length === 0) {
+    return null
+  }
+  const platform = opts.platform ?? process.platform
+  const arch = opts.arch ?? process.arch
+  let targetName: string | null = null
+  if (platform === 'darwin' && arch === 'arm64') {
+    targetName = CUSTOM_MAC_ASSET_NAME
+  } else if (platform === 'win32') {
+    targetName = opts.useWindowsPortable
+      ? CUSTOM_WIN_PORTABLE_ASSET_NAME
+      : CUSTOM_WIN_SETUP_ASSET_NAME
+  }
+  if (!targetName) {
+    return null
+  }
+  const found = assets.find(
+    (a) => a.name === targetName && typeof a.browser_download_url === 'string'
+  )
+  if (!found?.browser_download_url || !isAllowedCustomAssetUrl(found.browser_download_url)) {
+    return null
+  }
+  return { assetUrl: found.browser_download_url, assetName: targetName }
 }
 
 export function progressForBuildLine(line: string, current: number): number {
@@ -155,11 +269,19 @@ export async function checkLatestCustomTarget(
       localMtimeMs === null ||
       publishedMs > localMtimeMs + SAME_VERSION_PUBLISH_SKEW_MS)
   const newer = cmp > 0 || sameCoreIsNewer
-  return newer
-    ? {
-        available: true,
-        version: latest.tag_name.replace(/^v/, '').replace(/-custom\./, '+custom.'),
-        releaseUrl: latest.html_url || CUSTOM_RELEASES_PAGE
-      }
-    : { available: false }
+  if (!newer) {
+    return { available: false }
+  }
+  const useWindowsPortable =
+    process.platform === 'win32' &&
+    (getWindowsUpdaterScriptPath() !== null || resolveCustomWindowsInstallDir() !== null)
+  const asset = selectPlatformReleaseAsset(latest.assets, { useWindowsPortable })
+  return {
+    available: true,
+    version: latest.tag_name.replace(/^v/, '').replace(/-custom\./, '+custom.'),
+    tagName: latest.tag_name,
+    releaseUrl: latest.html_url || CUSTOM_RELEASES_PAGE,
+    assetUrl: asset?.assetUrl,
+    assetName: asset?.assetName
+  }
 }

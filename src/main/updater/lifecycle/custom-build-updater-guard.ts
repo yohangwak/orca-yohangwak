@@ -1,19 +1,20 @@
-import { spawn } from 'node:child_process'
-import { createWriteStream, existsSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import { app, shell, type BrowserWindow } from 'electron'
 import type {
   QuitAndInstallAdmission,
   UpdateCheckOptions,
   UpdateStatus
 } from '../../../shared/updater/update-status-types'
+import { launchLocalBuilderSwap, runLocalBuilderBuild } from './custom-build-local-builder'
 import {
   checkLatestCustomTarget,
   CUSTOM_RELEASES_PAGE,
-  getLocalBuilderScriptPath,
-  progressForBuildLine
+  getLocalBuilderScriptPath
 } from './custom-build-release-check'
+import {
+  launchPreparedCustomInstall,
+  prepareRemoteCustomUpdate,
+  type PreparedCustomInstall
+} from './custom-build-remote-installer'
 import { UpdaterSetup, type UpdaterSetupOptions } from './updater-setup'
 import type { UpdateInstallTrigger } from './updater-state'
 
@@ -32,7 +33,11 @@ export class CustomSafeUpdaterSetup extends UpdaterSetup {
   private customBuildInFlight = false
   private customStagedReady = false
   private customAvailableVersion: string | null = null
+  private customTagName: string | null = null
   private customReleaseUrl: string = CUSTOM_RELEASES_PAGE
+  private customAssetUrl: string | null = null
+  private customAssetName: string | null = null
+  private preparedRemoteInstall: PreparedCustomInstall | null = null
   private customInitialTimer: ReturnType<typeof setTimeout> | null = null
   private customIntervalTimer: ReturnType<typeof setInterval> | null = null
 
@@ -74,7 +79,10 @@ export class CustomSafeUpdaterSetup extends UpdaterSetup {
       const result = await checkLatestCustomTarget(app.getVersion(), hasBuilder)
       if (result.available && result.version) {
         this.customAvailableVersion = result.version
+        this.customTagName = result.tagName ?? null
         this.customReleaseUrl = result.releaseUrl || CUSTOM_RELEASES_PAGE
+        this.customAssetUrl = result.assetUrl ?? null
+        this.customAssetName = result.assetName ?? null
         this.sendStatus(
           {
             state: 'available',
@@ -151,92 +159,95 @@ export class CustomSafeUpdaterSetup extends UpdaterSetup {
     }
     const version = this.customAvailableVersion || app.getVersion()
     const builderScript = getLocalBuilderScriptPath()
-    if (!builderScript) {
-      void shell.openExternal(this.customReleaseUrl || CUSTOM_RELEASES_PAGE)
+    if (builderScript) {
+      this.startLocalBuilderUpdate(builderScript, version)
       return
     }
+    if (this.customAssetUrl && this.customAssetName) {
+      this.startRemoteReleaseDownload(
+        this.customAssetUrl,
+        this.customAssetName,
+        this.customTagName || version,
+        version
+      )
+      return
+    }
+    void shell.openExternal(this.customReleaseUrl || CUSTOM_RELEASES_PAGE)
+  }
 
+  private emitDownloading(percent: number, version: string): void {
+    const status: UpdateStatus = { state: 'downloading', percent, version }
+    this.sendStatus(status, { force: true })
+  }
+
+  private emitDownloaded(version: string): void {
+    this.customStagedReady = true
+    this.sendStatus(
+      {
+        state: 'downloaded',
+        version,
+        releaseUrl: this.customReleaseUrl,
+        // Prevent UpdateCard from force-quitting mid-chat the instant a build/download completes.
+        automaticDownload: true
+      },
+      { force: true }
+    )
+  }
+
+  private emitDownloadError(message: string, version: string): void {
+    this.sendStatus(
+      {
+        state: 'error',
+        message,
+        failurePhase: 'download',
+        version,
+        retryable: true,
+        userInitiated: true
+      },
+      { force: true }
+    )
+  }
+
+  private startRemoteReleaseDownload(
+    assetUrl: string,
+    assetName: string,
+    tagName: string,
+    version: string
+  ): void {
     this.customBuildInFlight = true
-    let percent = 5
-    const safeTmpDir = existsSync(tmpdir()) ? tmpdir() : '/tmp'
-    const logPath = join(safeTmpDir, 'orca-custom-update.log')
-    const logStream = createWriteStream(logPath, { flags: 'w' })
-    logStream.on('error', () => {})
-    let lastErrorLine = ''
-    const emitProgress = (next: number): void => {
-      percent = next
-      const status: UpdateStatus = { state: 'downloading', percent, version }
-      this.sendStatus(status, { force: true })
-    }
-    emitProgress(5)
+    this.emitDownloading(5, version)
+    void prepareRemoteCustomUpdate({
+      assetUrl,
+      assetName,
+      tagName,
+      onProgress: (percent) => this.emitDownloading(percent, version)
+    })
+      .then((prepared) => {
+        this.customBuildInFlight = false
+        this.preparedRemoteInstall = prepared
+        this.emitDownloaded(version)
+      })
+      .catch((err) => {
+        this.customBuildInFlight = false
+        const detail = err instanceof Error ? err.message : String(err)
+        this.emitDownloadError(`커스텀 릴리스 다운로드 실패: ${detail}`, version)
+      })
+  }
 
-    const child = spawn(builderScript, ['--ai-resolve', '--stage-only', '--deploy-all'], {
-      env: { ...process.env, ORCA_BACKGROUND_LAUNCH: '1' },
-      stdio: ['ignore', 'pipe', 'pipe']
-    })
-    const onChunk = (chunk: Buffer, isErr: boolean): void => {
-      const text = chunk.toString('utf8')
-      logStream.write(text)
-      for (const raw of text.split(/\r?\n/)) {
-        const line = raw.trim()
-        if (!line) {
-          continue
-        }
-        if (isErr || line.startsWith('ERROR:')) {
-          lastErrorLine = line
-        }
-        const next = progressForBuildLine(line, percent)
-        if (next !== percent) {
-          emitProgress(next)
-        }
+  private startLocalBuilderUpdate(builderScript: string, version: string): void {
+    this.customBuildInFlight = true
+    runLocalBuilderBuild({
+      builderScript,
+      version,
+      onProgress: (percent) => this.emitDownloading(percent, version),
+      onSuccess: () => {
+        this.customBuildInFlight = false
+        this.emitDownloaded(version)
+      },
+      onError: (message) => {
+        this.customBuildInFlight = false
+        this.emitDownloadError(message, version)
       }
-    }
-    child.stdout?.on('data', (chunk: Buffer) => onChunk(chunk, false))
-    child.stderr?.on('data', (chunk: Buffer) => onChunk(chunk, true))
-    child.on('error', (err) => {
-      logStream.end()
-      this.customBuildInFlight = false
-      this.sendStatus(
-        {
-          state: 'error',
-          message: `커스텀 업데이트 실행 실패: ${err.message} (로그: ${logPath})`,
-          failurePhase: 'download',
-          version,
-          retryable: true,
-          userInitiated: true
-        },
-        { force: true }
-      )
-    })
-    child.on('close', (code) => {
-      logStream.end()
-      this.customBuildInFlight = false
-      if (code === 0) {
-        this.customStagedReady = true
-        this.sendStatus(
-          {
-            state: 'downloaded',
-            version,
-            releaseUrl: this.customReleaseUrl,
-            // Prevent UpdateCard from force-quitting mid-chat the instant a 5-min build completes.
-            automaticDownload: true
-          },
-          { force: true }
-        )
-        return
-      }
-      const tail = lastErrorLine ? ` — ${lastErrorLine.slice(0, 160)}` : ''
-      this.sendStatus(
-        {
-          state: 'error',
-          message: `커스텀 업데이트 실패 (exit ${code ?? 'unknown'}${tail}). 로그: ${logPath}`,
-          failurePhase: 'download',
-          version,
-          retryable: true,
-          userInitiated: true
-        },
-        { force: true }
-      )
     })
   }
 
@@ -247,43 +258,23 @@ export class CustomSafeUpdaterSetup extends UpdaterSetup {
     if (!isCustomLocalBuild()) {
       return super.quitAndInstall(trigger, isCurrentTeamRestart)
     }
-    const builderScript = getLocalBuilderScriptPath()
     if (this.quittingForUpdate) {
       return { accepted: true, deferred: true }
     }
-    if (!this.customStagedReady || !builderScript) {
+    if (!this.customStagedReady) {
       return { accepted: false, reason: 'unsupported-install' }
     }
+    const builderScript = getLocalBuilderScriptPath()
+    if (!builderScript) {
+      if (!this.preparedRemoteInstall) {
+        return { accepted: false, reason: 'unsupported-install' }
+      }
+      this.quittingForUpdate = true
+      launchPreparedCustomInstall(this.preparedRemoteInstall, this.onBeforeQuitCleanup)
+      return { accepted: true }
+    }
     this.quittingForUpdate = true
-    const swapLog = join(existsSync(tmpdir()) ? tmpdir() : '/tmp', 'orca-custom-swap.log')
-    const helperEnv = { ...process.env }
-    delete helperEnv.ORCA_BACKGROUND_LAUNCH
-    if (helperEnv.TMPDIR?.includes('/oacp-')) {
-      delete helperEnv.TMPDIR
-    }
-    const swapScript = [
-      'pid="$1"; script="$2"; log="$3"',
-      'i=0; while kill -0 "$pid" 2>/dev/null && [ "$i" -lt 100 ]; do sleep 0.3; i=$((i+1)); done',
-      'j=0; while pgrep -f "^/Applications/Orca Custom\\.app/Contents/MacOS/Orca($| )" >/dev/null 2>&1 && [ "$j" -lt 20 ]; do sleep 0.3; j=$((j+1)); done',
-      '"$script" --install-staged >"$log" 2>&1 && open -a "Orca Custom"'
-    ].join('\n')
-    const launchAndQuit = (): void => {
-      const helper = spawn(
-        '/bin/sh',
-        ['-c', swapScript, 'orca-custom-swap', String(process.pid), builderScript, swapLog],
-        {
-          detached: true,
-          stdio: 'ignore',
-          env: helperEnv
-        }
-      )
-      helper.unref()
-      app.quit()
-    }
-    Promise.resolve()
-      .then(() => this.onBeforeQuitCleanup?.())
-      .catch(() => {})
-      .finally(launchAndQuit)
+    launchLocalBuilderSwap(builderScript, this.onBeforeQuitCleanup)
     return { accepted: true }
   }
 }

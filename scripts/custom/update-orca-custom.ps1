@@ -9,6 +9,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
 $Repo = 'yohangwak/orca-yohangwak'
 $InstallDir = Join-Path $env:LOCALAPPDATA 'Programs\orca-custom'
 $StagingDir = Join-Path $env:LOCALAPPDATA 'Programs\.orca-custom.staging'
@@ -48,7 +49,7 @@ if ($RunningCustom) {
   throw "Orca Custom is currently running ($CustomExe). Quit Orca Custom first, then re-run."
 }
 
-$TempZip = Join-Path $env:TEMP ("orca-yohangwak-$Tag.zip")
+$TempZip = Join-Path $env:TEMP ("orca-yohangwak-$Tag-$PID.zip")
 Write-Host "==> Downloading $Tag ($($Asset.name))..."
 Invoke-WebRequest -Uri $Asset.browser_download_url -OutFile $TempZip -Headers $Headers -UseBasicParsing
 
