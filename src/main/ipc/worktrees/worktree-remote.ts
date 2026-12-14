@@ -16,7 +16,7 @@ import {
   materializeCompanionMembersForWorktree,
   resolveProjectPrimaryMembersForWorktree
 } from '../../runtime/workspaces/task-folder/project-worktree-companion-members'
-import { qualifyRefWithRemote } from '../../runtime/workspaces/task-folder/task-folder-git'
+import { taskFolderAnchorBases } from '../../runtime/workspaces/task-folder/task-folder-git'
 import {
   buildChainedTaskFolderSetupScript,
   resolveTrustedCompanionSetupSteps
@@ -1137,19 +1137,11 @@ async function performLocalWorktreeCreate(
     !args.branchNameOverride && settings.branchPrefix === 'git-username'
       ? resolveLocalGitUsername(repo.path)
       : Promise.resolve('')
-  const anchorMemberPlan = resolveProjectPrimaryMembersForWorktree(store, repo)
-  const anchorOverrideBase = anchorMemberPlan
-    ? qualifyRefWithRemote(
-        args.memberBaseBranches?.[anchorMemberPlan.anchor.memberId],
-        anchorMemberPlan.anchor.defaultRemote
-      )
-    : undefined
-  const anchorDefaultBase = anchorMemberPlan
-    ? qualifyRefWithRemote(
-        anchorMemberPlan.anchor.defaultBaseBranch,
-        anchorMemberPlan.anchor.defaultRemote
-      )
-    : undefined
+  const anchorMemberPlan = resolveProjectPrimaryMembersForWorktree(store, repo, args)
+  const { anchorOverrideBase, anchorDefaultBase } = taskFolderAnchorBases(
+    anchorMemberPlan?.anchor,
+    args.memberBaseBranches
+  )
   const resolvedTrackingBaseProbes = new Map<string, RemoteTrackingBase>()
   const baseBranchPromise = resolveWorktreeCreateBase({
     requestedBaseBranch: anchorOverrideBase ?? args.baseBranch,
@@ -1768,7 +1760,8 @@ async function performLocalWorktreeCreate(
       await legacyFetchPromise
     })
   }
-  const multiMemberPlan = resolveProjectPrimaryMembersForWorktree(store, repo)
+  const materializationPlan = resolveProjectPrimaryMembersForWorktree(store, repo, args)
+  const multiMemberPlan = materializationPlan?.companions.length ? materializationPlan : null
   const taskFolderRootPath = multiMemberPlan ? worktreePath : undefined
   if (multiMemberPlan && taskFolderRootPath) {
     worktreePath = joinPath(taskFolderRootPath, multiMemberPlan.anchor.segment)
@@ -1943,6 +1936,7 @@ async function performLocalWorktreeCreate(
         taskRootPath: taskFolderRootPath,
         anchorCheckoutPath: created.path,
         branchName,
+        refreshRemoteBase: settings.refreshLocalBaseRefOnWorktreeCreate,
         memberBaseBranches: args.memberBaseBranches
       })
     } catch (error) {
@@ -2238,6 +2232,7 @@ async function performLocalWorktreeCreate(
   )
   const createWarning = [
     staleBaseWarning,
+    materializedTaskFolder?.staleBaseWarning,
     includeCopyWarning,
     addResult.upstreamWarning,
     stagedStartup.warning
