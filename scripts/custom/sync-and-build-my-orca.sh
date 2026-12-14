@@ -104,7 +104,9 @@ stage_merge_changes() {
   local extra_paths=("$@")
   for path in "${extra_paths[@]}"; do
     [[ -z "$path" ]] && continue
-    git add -A -- "$path" || return 1
+    if [[ -e "$path" || -L "$path" ]] || git ls-files --error-unmatch -- "$path" >/dev/null 2>&1; then
+      git add -A -- "$path" || return 1
+    fi
   done
   local status_paths=()
   while IFS= read -r -d '' entry; do
@@ -113,10 +115,14 @@ stage_merge_changes() {
     if [[ "$code" == R* || "$code" == C* ]]; then
       IFS= read -r -d '' _old_path || true
     fi
+    # Skip paths already cleanly staged by git merge (e.g. 'D ', 'M ', 'A ', 'R ').
+    [[ "${code:1:1}" == " " ]] && continue
     [[ -n "$path" ]] && status_paths+=("$path")
   done < <(git status --porcelain -z -- src mobile config || true)
   for path in "${status_paths[@]}"; do
-    git add -A -- "$path" || return 1
+    if [[ -e "$path" || -L "$path" ]] || git ls-files --error-unmatch -- "$path" >/dev/null 2>&1; then
+      git add -A -- "$path" || return 1
+    fi
   done
 }
 
@@ -127,6 +133,7 @@ verify_merge_tree() {
 
   echo "==> Verifying AI-resolved merge (typecheck + mobile typecheck + rpc catalog + oxlint)..."
   pnpm install --frozen-lockfile >>"$err_log" 2>&1 || failed=1
+  pnpm -C mobile install --frozen-lockfile >>"$err_log" 2>&1 || failed=1
   if ! pnpm run typecheck >>"$err_log" 2>&1; then
     failed=1
   fi
