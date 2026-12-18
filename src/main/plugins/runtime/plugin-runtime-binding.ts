@@ -121,11 +121,17 @@ export function bindPluginRuntime(
     | DispatcherOptions['methods']
     | Pick<DispatcherOptions, 'methods' | 'lazyGroups'> = DEFAULT_RPC_DISPATCH_CONFIG,
   lazyGroups?: DispatcherOptions['lazyGroups'],
-  sessions?: Pick<
-    PluginActiveAgentSources,
-    'getWorkspaceSession' | 'getRemoteLayoutSnapshotWorkspace'
-  >
+  sessionsOrRegisterCleanup?:
+    | Pick<PluginActiveAgentSources, 'getWorkspaceSession' | 'getRemoteLayoutSnapshotWorkspace'>
+    | ((cleanup: () => void) => void),
+  registerCleanupArg?: (cleanup: () => void) => void
 ): PluginRuntimeDelegate {
+  const sessions =
+    typeof sessionsOrRegisterCleanup === 'function' ? undefined : sessionsOrRegisterCleanup
+  const registerCleanup =
+    typeof sessionsOrRegisterCleanup === 'function'
+      ? sessionsOrRegisterCleanup
+      : registerCleanupArg
   const statuses = pluginAgentStatuses(hookServer)
   const resolved =
     'methods' in methodsOrConfig ? methodsOrConfig : { methods: methodsOrConfig, lazyGroups }
@@ -148,12 +154,15 @@ export function bindPluginRuntime(
   )
   service.setRuntimeDelegate(delegate)
   installPluginHookRunner(service, runtime)
-  installPluginOpenedTerminalPruning(service)
-  installPluginAutomationOwnershipEnd(service, runtime)
-  installPluginMcpServerSync(service, () => {
+  const stopOpenedTerminalPruning = installPluginOpenedTerminalPruning(service)
+  registerCleanup?.(stopOpenedTerminalPruning)
+  const stopAutomationOwnershipEnd = installPluginAutomationOwnershipEnd(service, runtime)
+  registerCleanup?.(stopAutomationOwnershipEnd)
+  const stopMcpServerSync = installPluginMcpServerSync(service, () => {
     runtime.notifyMcpServersChanged()
     void sharedMcpProcesses.reconcile(mcpHostListFolder()).catch(() => {})
   })
+  registerCleanup?.(stopMcpServerSync)
   installPluginResidentWorkerWarmer(service)
   return delegate
 }

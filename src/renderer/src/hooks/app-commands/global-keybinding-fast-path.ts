@@ -47,11 +47,12 @@ function isBareOrShiftOnlyBinding(binding: string): boolean {
 
 function collectBareOrShiftOnlyBindings(
   platform: NodeJS.Platform,
+  actionIds: readonly KeybindingActionId[],
   overrides: KeybindingOverrides | undefined,
   pluginCommands: readonly ActivePluginCommand[]
 ): string[] {
   const result: string[] = []
-  for (const actionId of GLOBAL_DISPATCH_ACTION_IDS) {
+  for (const actionId of actionIds) {
     for (const binding of getEffectiveKeybindingsForAction(actionId, platform, overrides)) {
       if (isBareOrShiftOnlyBinding(binding)) {
         result.push(binding)
@@ -69,7 +70,10 @@ function collectBareOrShiftOnlyBindings(
   return result
 }
 
-export function createBareOrShiftOnlyKeybindingMatcher(platform: NodeJS.Platform) {
+export function createBareOrShiftOnlyKeybindingMatcher(
+  platform: NodeJS.Platform,
+  actionIds: readonly KeybindingActionId[] = GLOBAL_DISPATCH_ACTION_IDS
+) {
   let cachedOverrides: KeybindingOverrides | undefined
   let cachedPluginCommands: readonly ActivePluginCommand[] | undefined
   let cachedBindings: string[] = []
@@ -96,7 +100,12 @@ export function createBareOrShiftOnlyKeybindingMatcher(platform: NodeJS.Platform
     if (!samePlugins || cachedOverrides !== overrides) {
       cachedOverrides = overrides
       cachedPluginCommands = pluginCommands
-      cachedBindings = collectBareOrShiftOnlyBindings(platform, overrides, pluginCommands)
+      cachedBindings = collectBareOrShiftOnlyBindings(
+        platform,
+        actionIds,
+        overrides,
+        pluginCommands
+      )
     }
     if (cachedBindings.length === 0) {
       return true

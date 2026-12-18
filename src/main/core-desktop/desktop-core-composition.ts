@@ -1,19 +1,8 @@
 import { registerAgentCliConsent } from '../runtime/host-runtime-capabilities'
-import { randomUUID } from 'node:crypto'
-import { readdir } from 'node:fs/promises'
 import { join } from 'node:path'
-import { getOwnedAgentBrowserSocketDirectory } from '../browser/agent-browser/helper-process/agent-browser-process-environment'
 import type { DesktopCore } from './desktop-core'
 import type { Store } from '../persistence/loading-store/store'
-import type { OrcaRuntimeService } from '../runtime/orca-runtime'
-import type { AgentBrowserBridge } from '../browser/agent-browser/agent-browser-bridge'
-import { RpcDispatcher } from '../runtime/rpc/dispatcher'
-import {
-  DESKTOP_RPC_CALLER,
-  LOCAL_CLI_RPC_CALLER
-} from '../runtime/rpc/callers/rpc-caller-identity'
-import { BrowserExpectedUrlMismatch } from '../../shared/browser/client-hosting/browser-expected-url'
-import { BrowserClientPageCommandError } from '../browser/client-pages/execution/browser-client-page-command-failure'
+import { startBrowserAutomation } from './desktop-core-browser-automation'
 import { startCodexHooks } from '../codex/hooks/reconciliation/codex-hook-reconcile'
 import { hydrateAgentCliShellPath } from '../agent-hooks/installation/local-agent-cli-presence'
 import { isAgentStatusHooksEnabledForAgent } from '../../shared/agent-hook-listener/configuration/agent-status-hooks-setting'
@@ -27,10 +16,11 @@ import {
   initializeMainProcessRuntime,
   configureRuntimeServices
 } from '../startup/runtime-startup/main-process-runtime-service'
-import { createRuntimeAutomationService } from '../automations/runtime-automation-service'
+import { loadStoredBotGroups } from '../bots/bot-group-runtime-registry'
+import { desktopAutomationService, loadBotSubsystemsForProfile } from './bot-subsystems-demand'
 import { createRendererShutdownCheckpointService } from './renderer-shutdown-checkpoint-service'
 import { startProjectOrderFileSync } from '../project-order-file/project-order-file-sync'
-import { initializeMainProcessPlugins } from '../startup/plugin-startup/main-process-plugins'
+import { setupMainProcessPlugins } from '../startup/plugin-startup/lazy-main-process-plugins'
 import { prepareWorktreeRemovalsForStore } from '../workspaces/removal/worktree-removal-records-load'
 import {
   registerDeferredDesktopCoreServices,
@@ -40,7 +30,6 @@ import {
 } from './desktop-core-deferred-maintenance'
 import { logStartupMilestone } from '../startup/diagnostics/startup-diagnostics'
 import { repairDuplicatePtyPanesOnStart } from '../runtime/terminal/identity/moved-pane-owner-rekey'
-import { DEFAULT_RPC_DISPATCH_CONFIG } from '../runtime/rpc/methods/eager-rpc-method-registry'
 import { agentHookServer } from '../agent-hooks/server/agent-hook-server'
 import { installHookStatusSessionTabsRepublish } from '../agent-hooks/runtime/hook-status-session-tabs-republish'
 import { installRepoMaintenanceIdleGate } from '../workspaces/catalog/repo-maintenance-idle-gate'
@@ -58,12 +47,15 @@ import type {
   DesktopCoreNative,
   DesktopCorePaths
 } from './desktop-core-composition-types'
+import { loadOrchestrationDbClassIfPresent } from '../runtime/orchestration/db/orchestration-db-class'
 export type { DesktopCoreComposition, DesktopCoreNative, DesktopCorePaths }
 
 function startCoreObservers(core: DesktopCore, store: Store, deps: DesktopCoreComposition): void {
   const { native, paths } = deps
   core.uninstallRepoMaintenanceIdleGate = installRepoMaintenanceIdleGate({
     isQuitting: native.isQuitting,
+    isOnBatteryPower: native.isOnBatteryPower,
+    subscribeBattery: native.subscribeBattery,
     getWorkingAgentCount: native.getWorkingAgentCount,
     getActiveAgentWorktreeIds: native.getMaintenanceActiveWorktreeIds,
     getRepoPathById: (repoId) => store.getRepo(repoId)?.path
@@ -109,71 +101,6 @@ function startCoreObservers(core: DesktopCore, store: Store, deps: DesktopCoreCo
   core.codexUsage = usage.codexUsage
 }
 
-async function sweepOrphanedAgentBrowserSessionsIfPresent(
-  userDataPath: string,
-  ensureBridge: () => Promise<AgentBrowserBridge | null>
-): Promise<void> {
-  if (process.env.ORCA_DISABLE_AGENT_BROWSER_SWEEP === '1') {
-    return
-  }
-  const socketDir = getOwnedAgentBrowserSocketDirectory({
-    inheritedEnv: process.env,
-    platform: process.platform,
-    userDataPath
-  })
-  if (!socketDir) {
-    return
-  }
-  try {
-    if ((await readdir(socketDir)).length === 0) {
-      return
-    }
-    await (await ensureBridge())?.sweepOrphanedSessions()
-  } catch {
-    // Missing socket directory or transient sweep failure: nothing to reclaim on startup.
-  }
-}
-
-function startBrowserAutomation(
-  core: DesktopCore,
-  runtime: OrcaRuntimeService,
-  native: DesktopCoreNative,
-  userDataPath: string
-): void {
-  runtime.setAgentBrowserBridgeLoader(() =>
-    native.createAgentBrowserBridge((worktreeId) =>
-      runtime.notifyMobileSessionTabsChanged(worktreeId)
-    )
-  )
-  // Reclaim browser daemons orphaned by prior crashes/SIGKILL without loading the bridge when empty.
-  void sweepOrphanedAgentBrowserSessionsIfPresent(userDataPath, () =>
-    runtime.ensureAgentBrowserBridge()
-  )
-  const dispatcher = new RpcDispatcher({ runtime, ...DEFAULT_RPC_DISPATCH_CONFIG })
-  native.configureBrowserAutomation(async (method, params, agent, signal) => {
-    const response = await dispatcher.dispatch(
-      { id: randomUUID(), authToken: 'local-browser-client-automation', method, params },
-      // Why: the cursor, glow and tab badge key off an agent caller; relayed people are not one.
-      { signal, caller: agent ? LOCAL_CLI_RPC_CALLER : DESKTOP_RPC_CALLER }
-    )
-    if (!response.ok) {
-      const mismatch = BrowserExpectedUrlMismatch.safeParse(response.error.data)
-      throw new BrowserClientPageCommandError(response.error.code, {
-        expectedUrlMismatch: mismatch.success ? mismatch.data : undefined,
-        detail: response.error.message
-      })
-    }
-    return response.result
-  })
-  // Only Orca-managed emulator helpers belong to workspaces; external serve-sim stays independent. macOS capability gates live in CLI/runtime.
-  runtime.setEmulatorBridgeLoader(async () => {
-    const { EmulatorBridge } = await import('../emulator/emulator-bridge')
-    const bridge = new EmulatorBridge()
-    core.emulatorBridge = bridge
-    return bridge
-  })
-}
-
 /** Composes the desktop application core into `core`, in startup order, over the opened profile Store. */
 export async function composeDesktopCore(
   core: DesktopCore,
@@ -190,6 +117,12 @@ export async function composeDesktopCore(
     isQuitting: native.isQuitting,
     openExternal: native.openExternal
   })
+  // Serve answers phones and paired desktops at once; a desktop profile without them loads them on demand.
+  // Restart recovery reads an existing orchestration database synchronously during construction.
+  await Promise.all([
+    loadBotSubsystemsForProfile(store, native.isServeMode()),
+    loadOrchestrationDbClassIfPresent(store)
+  ])
   const runtime = initializeMainProcessRuntime(core, {
     store,
     stats: core.stats!,
@@ -197,8 +130,10 @@ export async function composeDesktopCore(
     isPackaged: paths.isPackaged,
     servedOrcaProfileId: native.servedOrcaProfileId(),
     desktopHost: native.desktopHost,
+    awaitLocalPtyProviderStartup: deps.awaitLocalPtyProviderStartup,
     registerCleanup: deps.registerCleanup
   })
+  await loadStoredBotGroups(runtime)
   if (!native.isServeMode()) {
     // Converted only by the desktop quit.
     runtime.allowOrchestrationDbConversion()
@@ -222,7 +157,7 @@ export async function composeDesktopCore(
       runtimeRehydration: runtime.windowOwnership.runtimeRehydration
     }
   )
-  core.automations = createRuntimeAutomationService({
+  core.automations = desktopAutomationService(runtime, {
     store,
     runtime,
     claudeUsage: core.claudeUsage!,
@@ -239,12 +174,10 @@ export async function composeDesktopCore(
   })
   installFirstWorkRenameHookSubscription(firstWorkRenameDeps(store, runtime))
   installAgentTurnWorktreeActivity()
-  await initializeMainProcessPlugins(core, store)
+  await setupMainProcessPlugins(core, store)
   startBrowserAutomation(core, runtime, native, paths.userData)
-  let releaseProviderMaintenance: () => void = () => {}
-  const providerMaintenanceReady = new Promise<void>((resolve) => {
-    releaseProviderMaintenance = resolve
-  })
+  const { promise: providerMaintenanceReady, resolve: releaseProviderMaintenance } =
+    Promise.withResolvers<void>()
   registerDeferredDesktopCoreServices(
     core,
     runtime,

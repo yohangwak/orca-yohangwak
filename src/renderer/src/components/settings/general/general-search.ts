@@ -24,7 +24,7 @@ export const getGeneralPreviewTabsSearchEntry = createLocalizedCatalog((): Setti
   title: translate('settings.general.previewTabs.title', 'Preview tabs'),
   description: translate(
     'settings.general.previewTabs.description',
-    'Single-clicking a file reuses one preview tab until you edit or pin it.'
+    'Single-click to reuse a preview tab until you edit or pin it.'
   ),
   keywords: [
     ...translateSearchKeyword(
@@ -188,8 +188,9 @@ export const getGeneralDestinationSearchEntries = createLocalizedCatalog(() => [
 /** The card's own name and its old About name; a match on these shows every update row. */
 export const getGeneralUpdatesTitleSearchEntries = createLocalizedCatalog(() => [
   {
-    title: translate('settings.general.about.title', 'Orca Updates'),
+    title: translate('settings.general.about.title', 'Updates'),
     keywords: [
+      ...translateSearchKeyword('settings.general.search.keywords.orcaUpdates', 'Orca Updates'),
       ...translateSearchKeyword('settings.general.search.keywords.about', 'about'),
       ...translateSearchKeyword('settings.general.search.keywords.aboutTitle', 'About'),
       ...translateSearchKeyword('settings.general.search.keywords.update', 'update'),

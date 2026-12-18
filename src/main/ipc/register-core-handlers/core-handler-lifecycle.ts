@@ -6,6 +6,7 @@ import type {
 import type { OrcaRuntimeService } from '../../runtime/orca-runtime'
 import type { RendererShutdownCheckpointService } from '../../core-desktop/renderer-shutdown-checkpoint-service'
 import type { ProjectOrderFileSync } from '../../project-order-file/project-order-file-sync'
+import type { PluginService } from '../../plugins/plugin-service'
 import { settleWithinMs } from '../../startup/quit/quit-teardown-deadline'
 
 const RELAUNCH_DISMISSAL_CLOSE_TIMEOUT_MS = 2_000
@@ -35,4 +36,8 @@ export type CoreHandlerLifecycleOptions = {
   prepareAiVaultSessionResume?: (
     args: AiVaultPrepareSessionResumeArgs
   ) => Promise<AiVaultPrepareSessionResumeResult>
+  getPluginService?: () => PluginService | null | undefined
+  isPluginInitializationInFlight?: () => boolean
+  ensurePluginsInitialized?: () => Promise<PluginService | null>
+  onPluginsInitialized?: (listener: () => void) => void
 }

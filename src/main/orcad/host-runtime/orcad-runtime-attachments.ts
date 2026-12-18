@@ -8,6 +8,7 @@ import { getAppEnvironment } from '../../../shared/app-lifecycle/app-environment
 import { installOrcadRelayAndAccount } from '../orcad-orca-account'
 import { installHostDaemonProviderRelayRoute } from '../../provider-relay/host-daemon-provider-relay-route'
 import { admitOrcadProviderRelaySpawn } from '../host-lifecycle/managed-stop/orcad-stop-terminal-admission'
+import { persistLocalQuitResumeRecords } from '../../runtime/terminal/stop/persist-local-quit-resume-records'
 
 /** Before the chat journal opens, so chats kept by the daemon across an orcad restart reattach. */
 export function installOrcadDaemonProviderRelayRoute(
@@ -27,10 +28,11 @@ export function installOrcadDaemonProviderRelayRoute(
 export async function attachOrcadRuntimeServices(args: {
   runtime: OrcaRuntimeService
   store: Store
+  userDataPath: string
   registerCleanup: (cleanup: BackendServiceCleanup) => void
   attachAccounts: () => void
 }): Promise<OrcadRelay> {
-  const { runtime, store, registerCleanup } = args
+  const { runtime, store, userDataPath, registerCleanup } = args
   // Agent detection answers RPC before release reclaim, and must count Orca's copies then too.
   const { provideManagedAgentDetection } =
     await import('../../runtime/rpc/methods/host-management/managed-copy-detection')
@@ -82,6 +84,10 @@ export async function attachOrcadRuntimeServices(args: {
     },
     registerCleanup
   )
+  // A headless host dials its own paired servers; one removed by `orca environment rm` must stop.
+  const { watchRemovedRuntimeEnvironmentTransports } =
+    await import('../../ipc/runtime-environments/catalog/runtime-environment-removed-transports')
+  registerCleanup(watchRemovedRuntimeEnvironmentTransports(userDataPath))
   return relay
 }
 
@@ -140,10 +146,21 @@ export async function startOrcadManagedRuntimeReleases(runtime: OrcaRuntimeServi
   startManagedRuntimeAutoUpdates()
 }
 
+export async function maintainOrcadOrchestrationDbAtQuit(
+  runtime: OrcaRuntimeService
+): Promise<void> {
+  const { maintainOrchestrationDbAtQuit } =
+    await import('../../runtime/orchestration/db/maintenance/orchestration-db-incremental-conversion')
+  await maintainOrchestrationDbAtQuit(runtime, { convert: false })
+}
+
 export function registerOrcadRuntimeShutdownSteps(
   runtime: OrcaRuntimeService,
+  store: Store,
   registerCleanup: (cleanup: BackendServiceCleanup) => void
 ): void {
+  // Run after RPC stops and before final profile flush; capture live agent resume records for restarts.
+  registerCleanup(() => persistLocalQuitResumeRecords(runtime, store))
   // Run after RPC stops; later dismissal records save synchronously until exit.
   registerCleanup(() => runtime.closeNotificationDismissals())
   // Stop recovery retries before final profile flush.

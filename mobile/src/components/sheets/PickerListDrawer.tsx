@@ -1,8 +1,17 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ReactNode
+} from 'react'
 import { FlatList, StyleSheet, Text, View } from 'react-native'
 import { Plus } from 'lucide-react-native'
 
 import { useMobileTranslation } from '../../i18n/use-mobile-translation'
+
 import { radii, spacing, type } from '../../theme/mobile-theme'
 import { themedStyleSheet, useThemedStyles } from '../../theme/themed-styles'
 import { useMobileColorScheme, useMobileColors } from '../../theme/use-mobile-color-scheme'
@@ -30,6 +39,8 @@ const COMPACT_SEARCH_LIST_HEIGHT = 336
 type Props<T extends PickerListItem> = {
   visible: boolean
   title: string
+  subtitle?: string
+  trailing?: ComponentProps<typeof SheetHeader>['trailing']
   items: T[]
   selectedId: string
   onSelect: (item: T) => void
@@ -41,11 +52,19 @@ type Props<T extends PickerListItem> = {
   searchPlaceholder?: string
   /** Optional grouped view when the search query is empty; falls back to flat ranked results while searching. */
   sections?: readonly PickerListSection<T>[]
+  /** Richer content under a row's label, such as an account's usage. */
+  renderDetail?: (item: T) => ReactNode
+  /** A muted line under the list that says what a pick changes. */
+  footnote?: string
+  /** What a screen reader says for a row when its label alone can't tell it from another. */
+  accessibilityLabelFor?: (item: T) => string
 }
 
 export function PickerListDrawer<T extends PickerListItem>({
   visible,
   title,
+  subtitle,
+  trailing,
   items,
   selectedId,
   onSelect,
@@ -53,7 +72,10 @@ export function PickerListDrawer<T extends PickerListItem>({
   renderIcon,
   action,
   searchPlaceholder,
-  sections
+  sections,
+  renderDetail,
+  footnote,
+  accessibilityLabelFor
 }: Props<T>) {
   const t = useMobileTranslation()
   const styles = useThemedStyles(stylesSheet)
@@ -136,7 +158,7 @@ export function PickerListDrawer<T extends PickerListItem>({
       contentScrollable={false}
     >
       <View style={styles.header}>
-        <SheetHeader title={title} />
+        <SheetHeader title={title} subtitle={subtitle} trailing={trailing} />
       </View>
       {searchable && searchPlaceholder !== undefined ? (
         <View style={styles.search}>
@@ -183,6 +205,8 @@ export function PickerListDrawer<T extends PickerListItem>({
               <ListRow
                 title={entry.item.label}
                 subtitle={entry.item.detail || undefined}
+                detail={renderDetail?.(entry.item)}
+                accessibilityLabel={accessibilityLabelFor?.(entry.item)}
                 leading={renderIcon ? (renderIcon(entry.item) ?? null) : undefined}
                 selected={entry.item.id === selectedId}
                 onPress={() => closeThenSelect(entry.item)}
@@ -202,6 +226,7 @@ export function PickerListDrawer<T extends PickerListItem>({
           />
         </ListGroup>
       ) : null}
+      {footnote ? <Text style={styles.footnote}>{footnote}</Text> : null}
     </BottomDrawer>
   )
 }
@@ -242,6 +267,13 @@ const stylesSheet = themedStyleSheet((colors) => ({
   action: {
     marginTop: spacing.md,
     flexShrink: 0
+  },
+  footnote: {
+    ...type.footnote,
+    color: colors.textMuted,
+    textAlign: 'center',
+    marginTop: spacing.md,
+    paddingHorizontal: spacing.lg
   },
   emptyContent: {
     minHeight: spacing.xl
