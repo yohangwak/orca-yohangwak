@@ -132,8 +132,14 @@ verify_merge_tree() {
   local failed=0
 
   echo "==> Verifying AI-resolved merge (typecheck + mobile typecheck + rpc catalog + oxlint)..."
-  pnpm install --frozen-lockfile >>"$err_log" 2>&1 || failed=1
-  pnpm -C mobile install --frozen-lockfile >>"$err_log" 2>&1 || failed=1
+  if ! pnpm install --frozen-lockfile >/dev/null 2>&1; then
+    pnpm install --frozen-lockfile >>"$err_log" 2>&1 || true
+    failed=1
+  fi
+  if ! pnpm -C mobile install --frozen-lockfile >/dev/null 2>&1; then
+    pnpm -C mobile install --frozen-lockfile >>"$err_log" 2>&1 || true
+    failed=1
+  fi
   if ! pnpm run typecheck >>"$err_log" 2>&1; then
     failed=1
   fi
@@ -206,8 +212,14 @@ resolve_merge_with_ai() {
 
   local verify_err_log
   verify_err_log="$(mktemp "${TMPDIR:-/tmp}/my-orca-merge-verify.XXXXXX.log")"
-  if ! verify_merge_tree "$verify_err_log"; then
-    echo "==> Verification failed after pass 1; running AI error-fix pass (gemini-4-neon-high)..."
+  local fix_pass=0
+  while ! verify_merge_tree "$verify_err_log"; do
+    fix_pass=$((fix_pass + 1))
+    if [[ "$fix_pass" -gt 2 ]]; then
+      rm -f "$verify_err_log"
+      return 1
+    fi
+    echo "==> Verification failed after pass ${fix_pass}; running AI error-fix pass ${fix_pass}/2 (gemini-4-neon-high)..."
     if ! python3 -B "${SCRIPT_DIR}/resolve-merge-with-agy.py" \
       --repo-dir "$REPO_DIR" \
       --target-tag "$target_tag" \
@@ -216,11 +228,7 @@ resolve_merge_with_ai() {
       return 1
     fi
     stage_merge_changes || { rm -f "$verify_err_log"; return 1; }
-    if ! verify_merge_tree "$verify_err_log"; then
-      rm -f "$verify_err_log"
-      return 1
-    fi
-  fi
+  done
   rm -f "$verify_err_log"
 
   git commit -m "Merge upstream/main (${target_tag}) into my-orca" || return 1

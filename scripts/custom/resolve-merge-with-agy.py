@@ -62,10 +62,14 @@ def build_prompt(
     fix_errors_text: str | None = None,
 ) -> str:
     if fix_errors_text is not None:
+        if len(fix_errors_text) > 12000:
+            excerpt = f'{fix_errors_text[:4500]}\n\n...[truncated {len(fix_errors_text) - 11500} chars]...\n\n{fix_errors_text[-7000:]}'
+        else:
+            excerpt = fix_errors_text
         return (
             f'You are in {repo_dir} on branch my-orca after resolving merge conflicts with upstream/main ({target_tag}).\n'
             'Post-merge verification (typecheck / mobile typecheck / rpc-params-catalog / oxlint) failed with:\n\n'
-            f'{fix_errors_text[:12000]}\n\n'
+            f'{excerpt}\n\n'
             'Fix ALL reported TypeScript, RPC catalog, and oxlint errors (including non-conflicted files whose '
             'signatures changed upstream and oxlint max-lines violations via small helper extractions under src/ or mobile/).\n'
             'Preserve BOTH upstream/main changes AND our my-orca custom PRs/patches '
