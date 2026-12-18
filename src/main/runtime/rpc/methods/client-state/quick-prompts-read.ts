@@ -1,6 +1,6 @@
+import { readFileSync, statSync } from 'node:fs'
+import { join } from 'node:path'
 import { getAppEnvironment } from '../../../../../shared/app-lifecycle/app-environment'
-import { getPluginsDataDir } from '../../../../plugins/discovery/plugin-discovery'
-import { PluginKvStore } from '../../../../plugins/storage/plugin-storage-store'
 
 export type QuickPromptMode = 'send' | 'insert' | 'copy'
 export type QuickPromptScope = 'global' | 'project'
@@ -26,9 +26,38 @@ export type QuickPromptsPayload = {
   composeOnlyMode: boolean
 }
 
-const QUICK_PROMPTS_PLUGIN_KEY = 'local.quick-prompts'
+const QUICK_PROMPTS_PLUGIN_KEYS = ['local.quick-prompts', 'yohangwak.quick-prompts'] as const
 const QUICK_PROMPTS_STORAGE_KEY = 'quick_prompts_data_v1'
 const MAX_PROMPTS = 100
+
+function readJsonRecord(filePath: string): Record<string, unknown> | null {
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(filePath, 'utf8'))
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null
+  } catch {
+    return null
+  }
+}
+
+function resolvePluginDataDir(pluginsDataDir: string): string {
+  let bestDir = join(pluginsDataDir, QUICK_PROMPTS_PLUGIN_KEYS[0])
+  let bestMtime = -1
+  for (const key of QUICK_PROMPTS_PLUGIN_KEYS) {
+    const dir = join(pluginsDataDir, key)
+    try {
+      const mtime = statSync(join(dir, 'storage.json')).mtimeMs
+      if (mtime > bestMtime) {
+        bestMtime = mtime
+        bestDir = dir
+      }
+    } catch {
+      // Try next installed publisher key
+    }
+  }
+  return bestDir
+}
 
 function asString(value: unknown, fallback = ''): string {
   return typeof value === 'string' ? value : fallback
@@ -80,15 +109,10 @@ function normalizeSnippet(raw: unknown): QuickPromptEntry | null {
 
 export function readQuickPromptsForMobile(userDataPath?: string): QuickPromptsPayload {
   const resolvedUserData = userDataPath ?? getAppEnvironment().getPath('userData')
-  const pluginsDataDir = getPluginsDataDir(resolvedUserData)
-  const stored = new PluginKvStore(pluginsDataDir, QUICK_PROMPTS_PLUGIN_KEY, 'storage.json').get(
-    QUICK_PROMPTS_STORAGE_KEY
-  )
-  const settings = new PluginKvStore(
-    pluginsDataDir,
-    QUICK_PROMPTS_PLUGIN_KEY,
-    'settings.json'
-  ).getAll()
+  const pluginDir = resolvePluginDataDir(join(resolvedUserData, 'plugins-data'))
+  const storageDoc = readJsonRecord(join(pluginDir, 'storage.json'))
+  const stored = storageDoc ? storageDoc[QUICK_PROMPTS_STORAGE_KEY] : null
+  const settings = readJsonRecord(join(pluginDir, 'settings.json')) ?? {}
   const rawSnippets =
     stored &&
     typeof stored === 'object' &&

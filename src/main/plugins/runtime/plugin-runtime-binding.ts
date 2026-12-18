@@ -129,9 +129,7 @@ export function bindPluginRuntime(
   const sessions =
     typeof sessionsOrRegisterCleanup === 'function' ? undefined : sessionsOrRegisterCleanup
   const registerCleanup =
-    typeof sessionsOrRegisterCleanup === 'function'
-      ? sessionsOrRegisterCleanup
-      : registerCleanupArg
+    typeof sessionsOrRegisterCleanup === 'function' ? sessionsOrRegisterCleanup : registerCleanupArg
   const statuses = pluginAgentStatuses(hookServer)
   const resolved =
     'methods' in methodsOrConfig ? methodsOrConfig : { methods: methodsOrConfig, lazyGroups }
