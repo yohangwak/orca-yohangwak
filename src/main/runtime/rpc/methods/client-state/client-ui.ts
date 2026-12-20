@@ -37,6 +37,7 @@ import { readQuickPromptsForMobile } from './quick-prompts-read'
 import {
   handleSettingsUpdate,
   handleUiMutateOrcaHookTrust,
+  projectSettingsForCaller,
   uiForCaller
 } from './client-ui-update-handlers'
 
@@ -100,8 +101,8 @@ export const CLIENT_UI_METHODS = [
     permission: 'workspace',
     share: 'not-shared',
     params: null,
-    handler: (_params, { runtime }) => ({
-      settings: runtime.getClientSettings(),
+    handler: (_params, context) => ({
+      settings: projectSettingsForCaller(context.runtime.getClientSettings(), context),
       ...(botsBlockedByTeam() ? { botsBlockedByTeam: true } : {})
     })
   }),
@@ -156,8 +157,11 @@ export const CLIENT_UI_METHODS = [
     permission: 'settings-write',
     share: 'not-shared',
     params: PRBotAuthorOverrideUpdate,
-    handler: (params, { runtime }) => ({
-      settings: runtime.updateClientPRBotAuthorOverride(params)
+    handler: (params, context) => ({
+      settings: projectSettingsForCaller(
+        context.runtime.updateClientPRBotAuthorOverride(params),
+        context
+      )
     })
   }),
   defineMethod({
@@ -167,10 +171,12 @@ export const CLIENT_UI_METHODS = [
     params: NativeChatSessionOptionsMutation,
     handler: async (params, { runtime }) => {
       const mutation = withoutSendCheckedEffortPicks(params)
-      if (mutation.type === 'apply-picks' && mutation.picks.length === 0) {
-        return { ok: true as const }
+      if (mutation.type === 'apply-picks' && mutation.sessionId && mutation.picks.length) {
+        const bot = await keepSessionPicksOnBot(runtime.bots, mutation)
+        if (!bot && mutation.agent === 'codex') {
+          runtime.updateClientNativeChatSessionOptions(mutation)
+        }
       }
-      await keepSessionPicksOnBot(runtime.bots, mutation)
       return { ok: true as const }
     }
   }),
@@ -187,7 +193,7 @@ export const CLIENT_UI_METHODS = [
     share: 'not-shared',
     params: UiUpdate,
     // Keep pairing-local keys in the strict schema for older clients, then strip them here instead of rejecting their whole payload.
-    handler: (params, context) => {
+    handler: async (params, context) => {
       if (params.trustedOrcaHooks !== undefined && (context.plugin || !isPersonCaller(context))) {
         throw new InvalidArgumentError('Only a person can change orca.yaml hook trust.')
       }
@@ -203,7 +209,11 @@ export const CLIENT_UI_METHODS = [
         ...(isWorkspaceHostScope(workspaceHostScope) ? { workspaceHostScope } : {}),
         ...ownPhoneFilter
       } as Partial<PersistedUIState>
-      return { ui: uiForCaller(context.runtime.updateUIState(updates), context) }
+      const persisted =
+        updates.trustedOrcaHooks !== undefined
+          ? await context.runtime.updateUIStateWithHookTrust(updates)
+          : context.runtime.updateUIState(updates)
+      return { ui: uiForCaller(persisted, context) }
     }
   }),
   defineMethod({

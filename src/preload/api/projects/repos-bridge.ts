@@ -73,6 +73,7 @@ export const reposApi = {
   getBaseRefDefault: (args: {
     repoId: string
     hostId?: ExecutionHostId
+    wakeWslDistro?: boolean
   }): Promise<BaseRefDefaultResult> => ipcRenderer.invoke('repos:getBaseRefDefault', args),
 
   searchBaseRefs: (args: {
@@ -80,6 +81,7 @@ export const reposApi = {
     query: string
     limit?: number
     hostId?: ExecutionHostId
+    wakeWslDistro?: boolean
   }): Promise<string[]> => ipcRenderer.invoke('repos:searchBaseRefs', args),
 
   searchBaseRefDetails: (args: {

@@ -41,6 +41,7 @@ import {
   useMobileNativeChatDictationFailed
 } from './dictation/MobileNativeChatDictationLeading'
 import { useMobileNativeChatComposerCollapse } from './field/use-mobile-native-chat-composer-collapse'
+import { useMobileNativeChatSteerChordPreview } from './field/use-mobile-native-chat-steer-chord-preview'
 import { useMobileNativeChatComposerGoalMode } from './commands/use-mobile-native-chat-composer-goal-mode'
 import { useMobileNativeChatOrcaCommands } from './commands/use-mobile-native-chat-orca-commands'
 import type { MobileNativeChatComposerProps } from './mobile-native-chat-composer-props'
@@ -266,6 +267,16 @@ export function MobileNativeChatComposer({
   const followUp = goal.sendFollowUp(sendFollowUp)
   const headChord = goal.holdsFollowUp ? undefined : steerHead
   const canQuickSend = !disabled && !offline && !sendDisabled
+  const queuesAlt = !editSession && followUp?.offersChoice === true && followUp.action === 'steer'
+  const chordFields = { root: groupRef, value, draftScopeKey, attachmentCount, structured, agent }
+  const steerChord = useMobileNativeChatSteerChordPreview({
+    ...chordFields,
+    snapshot: sessionOptions?.controller.snapshot,
+    followUp: editSession ? null : followUp,
+    steerHead: editSession ? undefined : headChord,
+    pickerOpen: menu.rows.length > 0,
+    sendAlternate: () => void handleSend({ alternate: true }, true)
+  })
   const composerPromptSuggestion =
     composerIdle && canQuickSend && !sending && !goal.chip && !stop ? promptSuggestion : null
   const content = (
@@ -307,23 +318,21 @@ export function MobileNativeChatComposer({
                 mentionBots={mentionBots}
                 draftScopeKey={draftScopeKey}
                 onChangeText={menu.onFieldChange}
-                onKeyboardSubmit={(afterDraftInHold) => {
+                onKeyboardSubmit={() => {
                   if (menu.submit()) {
-                    return false
+                    return
                   }
                   if (editSession || value.trim() !== '' || attachmentCount > 0) {
+                    if (queuesAlt) {
+                      steerChord.hold.spend()
+                    }
                     void handleSend(editSession ? undefined : { alternate: true }, true)
-                    return !editSession
+                    return
                   }
-                  if (!(
-                    afterDraftInHold &&
-                    followUp?.offersChoice === true &&
-                    followUp.action === 'steer'
-                  )) {
+                  if (!steerChord.hold.spent()) {
                     // Nothing of its own to send, so the head card goes; the queue decides whether it may.
                     headChord?.run(followUp?.offersChoice === true)
                   }
-                  return false
                 }}
                 {...fieldFocusProps}
                 onWebPaste={onWebPaste}
@@ -379,11 +388,8 @@ export function MobileNativeChatComposer({
                 />
               ) : (
                 <MobileNativeChatComposerSendSlot
-                  {...{ fieldRef, value, draftScopeKey, attachmentCount, structured, agent }}
-                  {...{ followUp, canSend, sending, stop, mic, micLive, sendDisabled }}
-                  snapshot={sessionOptions?.controller.snapshot}
-                  steerHead={headChord}
-                  pickerOpen={menu.rows.length > 0}
+                  {...{ value, draftScopeKey, attachmentCount, followUp, canSend, sending, stop }}
+                  {...{ mic, micLive, sendDisabled, steerChord, steerHead: headChord }}
                   attaching={isAttaching || filesUploading || micLive}
                   onSend={(intent, keepFocus) => void handleSend(intent, keepFocus)}
                   onWidth={collapse.onSlotWidth}

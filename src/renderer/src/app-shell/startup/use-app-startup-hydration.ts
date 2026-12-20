@@ -253,9 +253,11 @@ export function useAppStartupHydration(onOnboardingLoaded: (state: OnboardingSta
               const blockingConnectionIds = collectActiveWorkspaceSshTargetIds(
                 useAppStore.getState()
               )
+              const { registeredEnvironmentIds } = await runtimeHostsPromise
               await restoreSshConnectionsForStartup({
                 connectionIds,
                 blockingConnectionIds,
+                registeredEnvironmentIds,
                 setDeferredSshReconnectTargets: actions.setDeferredSshReconnectTargets,
                 removeDeferredSshReconnectTarget: actions.removeDeferredSshReconnectTarget,
                 publishSshConnectionState: actions.setSshConnectionState
