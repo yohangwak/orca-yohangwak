@@ -5,6 +5,7 @@ import { themedStyleSheet } from '../theme/themed-styles'
 export const mobileAgentListRowsStylesSheet = themedStyleSheet((colors) => ({
   text: { flex: 1, minWidth: 0, paddingTop: 9, paddingBottom: 10, paddingRight: 14, gap: 3 },
   titleLine: { flexDirection: 'row', alignItems: 'baseline', gap: spacing.sm },
+  statusLone: { alignSelf: 'center', marginTop: 0 },
   // Opaque so a swipe's actions stay hidden until the row slides off them.
   row: { backgroundColor: colors.sheetGroup },
   title: { ...type.rowTitle, flex: 1, minWidth: 0, fontWeight: '500', color: colors.textPrimary },

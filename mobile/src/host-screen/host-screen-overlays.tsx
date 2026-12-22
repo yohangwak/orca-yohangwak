@@ -52,7 +52,6 @@ export function HostScreenOverlays({ controller }: { controller: HostScreenContr
     client,
     connState,
     displayWorktrees,
-    existingWorktreePaths,
     hostCapabilities,
     hostDisplay,
     hostId,
@@ -263,7 +262,6 @@ export function HostScreenOverlays({ controller }: { controller: HostScreenContr
         hostCapabilities={hostCapabilities}
         hostId={hostId}
         hostLabelById={state.hostLabelById}
-        existingWorktreePaths={existingWorktreePaths}
         existingWorktrees={state.worktrees}
         projectActivity={displayWorktrees}
         // Use the platform opener: React Native Linking.openURL resolves without opening anything inside the shell’s WebView.
