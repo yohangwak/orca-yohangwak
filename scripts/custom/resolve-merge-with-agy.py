@@ -67,11 +67,13 @@ def build_prompt(
         else:
             excerpt = fix_errors_text
         return (
-            f'You are in {repo_dir} on branch my-orca after resolving merge conflicts with upstream/main ({target_tag}).\n'
-            'Post-merge verification (typecheck / mobile typecheck / rpc-params-catalog / oxlint) failed with:\n\n'
+            f'You are in {repo_dir} on branch my-orca while syncing with upstream/main ({target_tag}).\n'
+            'Post-merge verification or desktop/mobile-web build failed with:\n\n'
             f'{excerpt}\n\n'
-            'Fix ALL reported TypeScript, RPC catalog, and oxlint errors (including non-conflicted files whose '
-            'signatures changed upstream and oxlint max-lines violations via small helper extractions under src/ or mobile/).\n'
+            'Fix ALL reported TypeScript, RPC catalog, oxlint, and build-guard errors (including non-conflicted files '
+            'whose signatures changed upstream, main-chunk-budget-guard module leaks, verify-mobile-web-app-bundle '
+            'custom chunk/eager budget drift within the phone shell hard limit of 256 assets, and oxlint max-lines '
+            'violations via small helper extractions under src/, mobile/, or config/).\n'
             'Preserve BOTH upstream/main changes AND our my-orca custom PRs/patches '
             '(including Quick Prompts mobile bar and custom-build updater guard).\n'
             'Only edit/write files — do NOT run shell or git commands (the outer script will stage, re-verify, and commit).\n'

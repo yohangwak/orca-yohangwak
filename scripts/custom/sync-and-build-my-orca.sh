@@ -234,6 +234,9 @@ resolve_merge_with_ai() {
   git commit -m "Merge upstream/main (${target_tag}) into my-orca" || return 1
 }
 
+PRE_SYNC_HEAD="$(git rev-parse HEAD)"
+DID_SYNC_MERGE=0
+
 if [[ "$VERIFY_ONLY" -ne 1 && "$INSTALL_STAGED" -ne 1 && "$SYNC_UPSTREAM" -eq 1 ]]; then
   if [[ -n "$(git status --porcelain)" ]]; then
     echo "ERROR: Working tree is dirty. Commit/stash changes or re-run with --no-sync." >&2
@@ -259,6 +262,7 @@ if [[ "$VERIFY_ONLY" -ne 1 && "$INSTALL_STAGED" -ne 1 && "$SYNC_UPSTREAM" -eq 1 
         exit 1
       fi
     fi
+    DID_SYNC_MERGE=1
   else
     echo "==> my-orca is already up to date with upstream/main."
   fi
@@ -288,7 +292,52 @@ elif [[ "$VERIFY_ONLY" -ne 1 ]]; then
   pnpm -C mobile install --frozen-lockfile
 
   echo "==> Building desktop + mobile-web + native..."
-  pnpm run build:desktop
+  BUILD_ERR_LOG="$(mktemp "${TMPDIR:-/tmp}/my-orca-build-desktop.XXXXXX.log")"
+  if ! pnpm run build:desktop 2>&1 | tee "$BUILD_ERR_LOG"; then
+    if [[ "$AI_RESOLVE" -eq 1 ]]; then
+      echo "==> build:desktop failed; running AI build-fix pass 1/1 (gemini-4-neon-high)..."
+      if python3 -B "${SCRIPT_DIR}/resolve-merge-with-agy.py" \
+          --repo-dir "$REPO_DIR" \
+          --target-tag "${LATEST_TAG:-v${BASE_VER}}" \
+          --fix-errors-file "$BUILD_ERR_LOG" \
+        && stage_merge_changes \
+        && pnpm run build:desktop 2>&1 | tee "$BUILD_ERR_LOG"; then
+        if ! git diff --cached --quiet; then
+          LINT_FILES=()
+          while IFS= read -r f; do
+            [[ -n "$f" && -f "$f" ]] && LINT_FILES+=("$f")
+          done < <(git diff --cached --name-only --diff-filter=ACMR -- '*.ts' '*.tsx' '*.mts' '*.cts' '*.js' '*.mjs' '*.cjs' || true)
+          if [[ "${#LINT_FILES[@]}" -eq 0 ]] || pnpm exec oxlint "${LINT_FILES[@]}"; then
+            git commit -m "chore(custom): auto-fix build after ${LATEST_TAG:-v${BASE_VER}} sync"
+            SHORT_SHA="$(git rev-parse --short=12 HEAD)"
+            BUILD_VER="${BASE_VER}+custom.${SHORT_SHA}"
+            RELEASE_TAG="v${BASE_VER}-custom.${SHORT_SHA}"
+            echo "==> AI build-fix committed (${SHORT_SHA}); continuing as ${BUILD_VER}..."
+          else
+            echo "ERROR: AI build-fix failed oxlint; rolling back cleanly." >&2
+            rm -f "$BUILD_ERR_LOG"
+            git reset --hard "$PRE_SYNC_HEAD" || true
+            git clean -fd -- src mobile config || true
+            exit 1
+          fi
+        fi
+      else
+        echo "ERROR: AI build-fix failed; rolling back cleanly." >&2
+        rm -f "$BUILD_ERR_LOG"
+        if [[ "$DID_SYNC_MERGE" -eq 1 ]]; then
+          git reset --hard "$PRE_SYNC_HEAD" || true
+        else
+          git reset --hard HEAD || true
+        fi
+        git clean -fd -- src mobile config || true
+        exit 1
+      fi
+    else
+      rm -f "$BUILD_ERR_LOG"
+      exit 1
+    fi
+  fi
+  rm -f "$BUILD_ERR_LOG"
   pnpm run build:native
   pnpm run ensure:electron-runtime
 
