@@ -43,6 +43,9 @@ export function projectReposWithActiveCanonicalOrder<T extends Repo>(
   scopeToVisible: boolean
 ): { repos: readonly T[]; canonicalProjectOrder: string[] } {
   const active = getActiveCanonicalProjectOrder()
+  if (active.length === 0) {
+    return { repos: visibleRepos, canonicalProjectOrder: [] }
+  }
   const allowed = scopeToVisible ? new Set(visibleRepos.map(getCanonicalProjectOrderKey)) : null
   const canonicalProjectOrder = allowed ? active.filter((key) => allowed.has(key)) : [...active]
   return {

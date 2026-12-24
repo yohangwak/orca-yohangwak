@@ -3,7 +3,10 @@ import { getGeneralConfirmationSearchEntries } from './general-confirmations-sea
 import { getSettingsFileSearchEntry } from './settings-file-search'
 import { getGeneralSubPageTitle } from './general-sub-pages'
 import { GENERAL_SETTING_ANCHORS } from './general-setting-anchors'
-import { getGeneralWorkspaceSearchDescriptors } from './general-workspace-search-descriptors'
+import {
+  getAutoCloseSetupTerminalSearchEntry,
+  getGeneralWorkspaceSearchDescriptors
+} from './general-workspace-search-descriptors'
 import type { SettingsSearchEntry } from '../search/settings-search'
 import { getGeneralEditorSearchEntries } from '../editor/general-editor-search'
 import { translate } from '@/i18n/i18n'
@@ -137,6 +140,7 @@ export function getGeneralPaneSearchEntries(
 ): SettingsSearchEntry[] {
   return [
     ...getGeneralWorkspaceSearchEntries(),
+    getAutoCloseSetupTerminalSearchEntry(),
     ...(isWebClientLocation() || options.includeDefaultWorktreeHost === false
       ? []
       : [getDefaultWorktreeHostSearchEntry()]),
@@ -156,12 +160,6 @@ export function getGeneralPaneSearchEntries(
 
 export const getGeneralWorkspaceSearchEntries = createLocalizedCatalog(() =>
   getGeneralWorkspaceSearchDescriptors().map(({ entry }) => entry)
-)
-
-export const getAutoCloseSetupTerminalSearchEntries = createLocalizedCatalog(() =>
-  getGeneralWorkspaceSearchDescriptors()
-    .filter(({ sectionId }) => sectionId === GENERAL_SETTING_ANCHORS.autoCloseSetupTerminal)
-    .map(({ entry }) => entry)
 )
 
 const getGeneralWorkspaceSearchKeywordsByAnchor = createLocalizedCatalog(

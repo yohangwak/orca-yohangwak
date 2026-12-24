@@ -58,19 +58,6 @@ export const getGeneralWorkspaceSearchDescriptors = createLocalizedCatalog(() =>
       ['auto.components.settings.general.search.93f6ec5e70', 'directory']
     ])
   }),
-  generalSetting(GENERAL_SETTING_ANCHORS.autoCloseSetupTerminal, {
-    title: translate('settings.general.autoCloseSetupTerminal.title', 'Close Setup tab on success'),
-    description: translate(
-      'settings.general.autoCloseSetupTerminal.description',
-      'Automatically close the Setup terminal tab after a setup script succeeds. Failed or interacted-with tabs stay open.'
-    ),
-    keywords: searchKeywords([
-      ['settings.general.autoCloseSetupTerminal.keywordSetup', 'setup'],
-      ['settings.general.autoCloseSetupTerminal.keywordClose', 'close'],
-      ['settings.general.autoCloseSetupTerminal.keywordTab', 'tab'],
-      ['settings.general.autoCloseSetupTerminal.keywordScript', 'script']
-    ])
-  }),
   generalSetting(GENERAL_SETTING_ANCHORS.openIn, {
     title: translate('auto.components.settings.general.search.da5c42780e', 'Open in apps'),
     description: translate(
@@ -95,3 +82,23 @@ export const getGeneralWorkspaceSearchDescriptors = createLocalizedCatalog(() =>
     ])
   })
 ])
+
+export const getAutoCloseSetupTerminalSearchEntry = createLocalizedCatalog(
+  () =>
+    generalSetting(GENERAL_SETTING_ANCHORS.autoCloseSetupTerminal, {
+      title: translate(
+        'settings.general.autoCloseSetupTerminal.title',
+        'Close Setup tab on success'
+      ),
+      description: translate(
+        'settings.general.autoCloseSetupTerminal.description',
+        'Automatically close the Setup terminal tab after a setup script succeeds. Failed or interacted-with tabs stay open.'
+      ),
+      keywords: searchKeywords([
+        ['settings.general.autoCloseSetupTerminal.keywordSetup', 'setup'],
+        ['settings.general.autoCloseSetupTerminal.keywordClose', 'close'],
+        ['settings.general.autoCloseSetupTerminal.keywordTab', 'tab'],
+        ['settings.general.autoCloseSetupTerminal.keywordScript', 'script']
+      ])
+    }).entry
+)

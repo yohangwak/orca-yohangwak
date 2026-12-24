@@ -18,7 +18,6 @@ import type { SettingsHostScope } from '../host-scope/settings-host-scope'
 import { LOCAL_SETTINGS_HOST_SCOPE } from '../host-scope/settings-host-scope'
 import {
   getGeneralCliSearchEntries,
-  getAutoCloseSetupTerminalSearchEntries,
   getGeneralNavigationSearchEntries,
   getGeneralPreviewTabsSearchEntry,
   getGeneralUpdatesCardSearchEntries
@@ -35,6 +34,7 @@ import { SettingsSwitchRow } from '../form-controls/SettingsFormControls'
 import { SettingsNavigationRow } from '../form-controls/SettingsNavigationRow'
 import { useTranslate } from '@/i18n/use-translate'
 import { AutoCloseSetupTerminalSetting } from './AutoCloseSetupTerminalSetting'
+import { getAutoCloseSetupTerminalSearchEntry } from './general-workspace-search-descriptors'
 import { DefaultWindowsProjectRuntimeSetting } from './project-runtime/DefaultWindowsProjectRuntimeSetting'
 import {
   DefaultWorktreeHostSetting,
@@ -199,7 +199,7 @@ function GeneralRootSettings({
   const showRuntime = shouldShowProjectRuntimeSection(wslSupportedPlatform, query, runtimeEntries)
   const hasDefaultWorktreeHostChoice = useAppStore(selectHasDefaultWorktreeHostChoice)
   const showAutoCloseSetup =
-    showNavigation || matchesSettingsSearch(query, getAutoCloseSetupTerminalSearchEntries())
+    showNavigation || matchesSettingsSearch(query, getAutoCloseSetupTerminalSearchEntry())
   const showDefaultWorktreeHost =
     hasDefaultWorktreeHostChoice &&
     matchesSettingsSearch(query, [getDefaultWorktreeHostSearchEntry()])

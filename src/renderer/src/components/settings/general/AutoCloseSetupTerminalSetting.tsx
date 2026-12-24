@@ -11,6 +11,7 @@ import {
 } from '../host-scope/use-host-setting'
 import { SearchableSetting } from '../section-layout/SearchableSetting'
 import { GENERAL_SETTING_ANCHORS } from './general-setting-anchors'
+import { getAutoCloseSetupTerminalSearchEntry } from './general-workspace-search-descriptors'
 
 /** The host that runs a workspace's Setup decides whether its tab closes, so this reads and writes that host. */
 export function AutoCloseSetupTerminalSetting({
@@ -43,7 +44,7 @@ export function AutoCloseSetupTerminalSetting({
       id={GENERAL_SETTING_ANCHORS.autoCloseSetupTerminal}
       title={title}
       description={description}
-      keywords={['setup', 'terminal', 'tab', 'close', 'script', 'success']}
+      keywords={getAutoCloseSetupTerminalSearchEntry().keywords}
     >
       <SettingsSwitchRow
         label={title}
