@@ -80,7 +80,7 @@ jobs:
 
           ### Included Changes
           - **Desktop**: #60402 (sidebar project order sync), #48582 (native-chat selection Copy), #62609 (opt-in Delete Active Workspace shortcut), #39239 (actionable setup card), #49250 (tab-strip close split pane), #64857 (opt-in Close Setup tab on success), #64859 (plugin \`activeAgent\` API), #64861 (plugin \`tabs\` tab-bar order API)
-          - **Mobile Web**: #50850 (Feed/Agents project name), #47675 (session header project name), #47694 (New Workspace project/host search), #47695 (New Workspace recent project order), Quick Prompts mobile chip bar
+          - **Mobile Web**: #47675 (session header project name), #47694 (New Workspace project/host search), #47695 (New Workspace recent project order), Quick Prompts mobile chip bar
           - **Custom Build Safety**: Official auto-updater overwrite disabled; checks this repo / upstream safely
 
           ### Install (Side-by-side with Official Orca)

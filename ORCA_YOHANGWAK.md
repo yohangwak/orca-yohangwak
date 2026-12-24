@@ -17,7 +17,6 @@ Curated custom build of [stablyai/orca](https://github.com/stablyai/orca) (MIT L
 
 ### Mobile Web (served to Official App Store Mobile Orca)
 
-- `#50850` — Project name on Feed / Agents rows
 - `#47675` — Project name on session header
 - `#47694` — New Workspace project/host search
 - `#47695` — New Workspace recent project order

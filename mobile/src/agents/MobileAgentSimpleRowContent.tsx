@@ -12,7 +12,6 @@ import { spacing, type } from '../theme/mobile-theme'
 import { themedStyleSheet, useThemedStyles } from '../theme/themed-styles'
 import { useMobileColors } from '../theme/use-mobile-color-scheme'
 import type { AgentListSection } from './agent-list-model'
-import { agentListProjectName } from './agent-list-row-text'
 import { rowNeedsYou, type AgentListRow } from './agent-list-rows'
 import { useAgentAge } from './presentation/AgentRelativeTime'
 import { markdownPreviewLine } from '../components/markdown/parsing/markdown-preview-line'
@@ -224,16 +223,14 @@ export function simpleSessionLines(
     }
   }
   const workspace = row.entry.workspaceName.trim()
-  if ((footer === 'workspace' || footer === 'project-workspace') && row.depth === 0 && workspace) {
+  if (footer === 'workspace' && row.depth === 0 && workspace) {
     const chat = row.title === workspace ? null : row.title
-    const project = footer === 'project-workspace' ? agentListProjectName(row.entry) : null
     const detail = (feedPlace ? row.entry.repo : chat) || null
-    const place = [project, placeBy(detail)].filter(Boolean).join(' · ') || null
     return {
       title: workspace,
       chatTitle: false,
       detail: detail && markdownPreviewLine(detail),
-      place
+      place: placeBy(detail)
     }
   }
   return { title: row.title, chatTitle: true, detail: null, place: at }

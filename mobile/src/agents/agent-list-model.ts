@@ -57,7 +57,7 @@ export type AgentListSection = Readonly<{
   /** A desktop whose rows are last seen, and when they were read. */
   lastSeen?: Readonly<{ offline: boolean; at?: number }>
   /** What each row's footer names; the section header names the rest. */
-  footer: 'project-workspace' | 'workspace' | 'agent'
+  footer: 'workspace' | 'agent'
   nameDesktop: boolean
 }>
 
@@ -199,7 +199,7 @@ export function buildAgentList(
           ...section(
             { key: host.hostId, hostId: host.hostId, rows },
             'desktop',
-            'project-workspace',
+            'workspace',
             false
           ),
           ...(host.live ? {} : { lastSeen: { offline: host.offline, at: host.seenAt } })
@@ -215,7 +215,7 @@ export function buildAgentList(
       section(
         { key: kind, rows: live.filter((row) => agentStatusGroup(row.dotState) === kind) },
         kind,
-        'project-workspace',
+        'workspace',
         nameDesktop
       )
     ).filter((entry) => entry.rows.length > 0)
@@ -227,7 +227,7 @@ export function buildAgentList(
           ...section(
             { key: host.hostId, hostId: host.hostId, rows },
             'desktop',
-            'project-workspace',
+            'workspace',
             false
           ),
           lastSeen: { offline: host.offline, at: host.seenAt }
@@ -261,7 +261,7 @@ export function buildAgentList(
   const kind = view.groupBy
   const sections = sortByUrgencyThenRecent(drafts).map((draft) =>
     kind === 'agent'
-      ? section(draft, kind, 'project-workspace', nameDesktop)
+      ? section(draft, kind, 'workspace', nameDesktop)
       : section(draft, kind, kind === 'workspace' ? 'agent' : 'workspace', false)
   )
   return { sections, anyLive, nameDesktop }

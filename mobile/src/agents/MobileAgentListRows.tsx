@@ -17,10 +17,9 @@ import { SwipeRowActions } from '../components/list/SwipeRowActions'
 import { HOME_ROW_TEXT_INSET, homeListStylesSheet } from '../home/home-list-styles'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
 import { triggerMediumImpact } from '../platform/haptics/haptics'
-import { spacing } from '../theme/mobile-theme'
-import { useThemedStyles } from '../theme/themed-styles'
+import { spacing, type } from '../theme/mobile-theme'
+import { themedStyleSheet, useThemedStyles } from '../theme/themed-styles'
 import { useMobileColors } from '../theme/use-mobile-color-scheme'
-import { mobileAgentListRowsStylesSheet as stylesSheet } from './mobile-agent-list-rows-styles'
 import type { HostProfile } from '../host-catalog/host-profile'
 import { useHostDisplay } from '../host-descriptors/use-host-display'
 import { agentStateLabel } from '../worktree/agent-lineage/agent-row-display'
@@ -33,7 +32,7 @@ import { areStructurallyEqual } from '../worktree/catalog/structural-equality'
 import type { AgentListSection } from './agent-list-model'
 import { agentStatusGroup, type AgentListRow } from './agent-list-rows'
 import { MobileAgentSimpleRowContent, simpleSessionLines } from './MobileAgentSimpleRowContent'
-import { agentListPreview, agentListProjectName } from './agent-list-row-text'
+import { agentListPreview } from './agent-list-row-text'
 
 export const WORKER_INDENT = 22
 const TOGGLE_HIT_SLOP = { top: 10, bottom: 10, left: 12, right: 12 } as const
@@ -146,15 +145,13 @@ export const MobileAgentListRow = memo(function MobileAgentListRow(props: {
       : needsYou
         ? needsYouWord
         : stateWord
-  const project = props.footer === 'project-workspace' ? agentListProjectName(row.entry) : null
-  const where = [
+  const place = [
     props.footer === 'agent' ? formatAgentTypeLabel(agent.agentType) : row.entry.workspaceName,
     row.entry.executionHost?.label,
     props.nameDesktop ? desktop : null
   ]
     .filter(Boolean)
     .join(' · ')
-  const place = project ? `${project} · ${where}` : where
   const workerCount = row.workers.length
   const workersLabel =
     workerCount === 1
@@ -254,7 +251,7 @@ export const MobileAgentListRow = memo(function MobileAgentListRow(props: {
                   </Text>
                 ) : null}
                 <View style={styles.footer}>
-                  {row.entry.bot && props.footer !== 'agent' ? (
+                  {row.entry.bot && props.footer === 'workspace' ? (
                     <MobileBotAvatar
                       avatar={mobileBotAvatarSource(
                         row.entry.bot,
@@ -265,21 +262,9 @@ export const MobileAgentListRow = memo(function MobileAgentListRow(props: {
                   ) : agent.agentType ? (
                     <MobileAgentIcon agentId={agent.agentType} size={13} />
                   ) : null}
-                  {project ? (
-                    // Its own text so a long repo shrinks with the workspace, keeping both ends of its name.
-                    <View style={styles.placeLine}>
-                      <Text style={styles.place} numberOfLines={1} ellipsizeMode="middle">
-                        {project}
-                      </Text>
-                      <Text style={styles.place} numberOfLines={1}>
-                        {` · ${where}`}
-                      </Text>
-                    </View>
-                  ) : (
-                    <Text style={styles.place} numberOfLines={1}>
-                      {place}
-                    </Text>
-                  )}
+                  <Text style={styles.place} numberOfLines={1}>
+                    {place}
+                  </Text>
                   <View style={styles.trailing}>
                     {unread ? (
                       <Bell size={12} color={colors.statusAmber} fill={colors.statusAmber} />
@@ -363,3 +348,28 @@ export const MobileAgentListRow = memo(function MobileAgentListRow(props: {
     </SwipeRowActions>
   )
 }, areStructurallyEqual)
+
+const stylesSheet = themedStyleSheet((colors) => ({
+  text: { flex: 1, minWidth: 0, paddingTop: 9, paddingBottom: 10, paddingRight: 14, gap: 3 },
+  titleLine: { flexDirection: 'row', alignItems: 'baseline', gap: spacing.sm },
+  statusLone: { alignSelf: 'center', marginTop: 0 },
+  // Opaque so swipe actions stay hidden behind the row; the press wash layers over it.
+  row: { backgroundColor: colors.sheetGroup },
+  title: { ...type.rowTitle, flex: 1, minWidth: 0, fontWeight: '500', color: colors.textPrimary },
+  titleUnread: { fontWeight: '600' },
+  time: { ...type.meta, flexShrink: 0, color: colors.textMuted },
+  preview: { ...type.rowSubtitle, color: colors.textSecondary },
+  stateNeedsYou: { color: colors.agentQuestionText, fontWeight: '600' },
+  stateFailed: { color: colors.statusRed, fontWeight: '600' },
+  footer: { flexDirection: 'row', alignItems: 'center', gap: 6, minWidth: 0 },
+  place: { ...type.meta, flexShrink: 1, minWidth: 0, color: colors.textMuted },
+  trailing: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexShrink: 0,
+    gap: 8,
+    marginLeft: 'auto'
+  },
+  workers: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  workersLabel: { ...type.meta, fontWeight: '500', color: colors.textSecondary }
+}))
