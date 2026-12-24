@@ -1,6 +1,6 @@
 import { normalizeStatusBarUsageFormat } from '../../../../../shared/status-bar/status-bar-usage-format'
-import type { UISlice, UISliceGet, UISliceSet } from './ui-slice-contract'
-import type { AppState } from '../../types'
+import type { UISlice } from './ui-slice-contract'
+import type { AppState, AppStoreGet, AppStoreSet } from '../../types'
 import { normalizeRightSidebarRoute } from '../right-sidebar/right-sidebar-route'
 import { normalizeManualRepoOrder } from '../../../../../shared/repository/manual-repo-order'
 import {
@@ -56,10 +56,10 @@ import {
   hydrateReadAndBotState,
   sanitizeTaskResumeState
 } from './ui-slice-bot-sidebar-hydration'
+import { hydratePet } from './pet-hydration'
 import { hydrateWslMovedSection } from './ui-slice-wsl-moved-section-actions'
 import { hydrateBrowserPaneLayout } from './browser-pane-layout-hydration'
 import { hydrateStatusBarItems } from './ui-slice-hydration-status-bar-items'
-import { hydratePetState } from './ui-slice-hydration-pet'
 import { sanitizeActivityBarArrangement } from './ui-slice-hydration-activity-bar'
 import { hydrateWorkspaceFilters } from './ui-slice-hydration-workspace-filters'
 import { isWebClientLocation } from '@/app-shell/platform/web-client-location'
@@ -71,7 +71,7 @@ import {
   MAX_RIGHT_SIDEBAR_WIDTH
 } from '../../../../../shared/ui-chrome/window-chrome-ui-state'
 /** Builds hydration actions that reconcile authoritative UI state without discarding pending local edits. */
-export function createUiHydrationActions(set: UISliceSet, _get: UISliceGet): Partial<UISlice> {
+export function createUiHydrationActions(set: AppStoreSet, _get: AppStoreGet): Partial<UISlice> {
   return {
     /** Captures the incoming write baseline before overlaying dirty or in-flight local fields. */
     hydratePersistedUI: (ui, source = 'sync') =>
@@ -161,7 +161,7 @@ export function createUiHydrationActions(set: UISliceSet, _get: UISliceGet): Par
           statusBarUsageMode: normalizeStatusBarUsageMode(ui.statusBarUsageMode),
           usageMachine: normalizeUsageMachine(ui.usageMachine),
           statusBarUsageFormat: normalizeStatusBarUsageFormat(ui.statusBarUsageFormat),
-          ...hydratePetState(ui),
+          ...hydratePet(ui),
           dismissedUpdateVersion: ui.dismissedUpdateVersion ?? null,
           ...hydrateUnexpectedSignoutDismissal(s, ui.dismissedUnexpectedSignoutVersion),
           // Reject channels unknown to this build; activeChannel falls back only on null, otherwise leaking invalid values to listBuilds/controls.

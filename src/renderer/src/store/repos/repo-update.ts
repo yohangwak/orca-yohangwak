@@ -1,5 +1,4 @@
-import type { StateCreator } from 'zustand'
-import type { AppState } from '../types'
+import type { AppState, AppStoreGet, AppStoreSet } from '../types'
 import type { Repo } from '../../../../shared/repository/repo-types'
 import { findRepoForHost, isSameRepoTarget, repoMatchesHostIdentity } from './repo-host-identity'
 import { getRepoHostIdentityForParts } from '../../../../shared/repository/repo-host-identity'
@@ -11,6 +10,7 @@ import { getProjectSetupRuntimeTarget } from '../projects/project-host-routing'
 import { mergeProjectCompatibilityForHostRepoChange } from './repo-catalog-identity'
 import { projectUpdatedReposWithBaseOrder } from './repo-base-order'
 import { sanitizeRepoUpdate } from './repo-update-sanitize'
+import { repoUpdateForRuntimeRpc } from '../../../../shared/rpc-contract/projects/repo-update-params'
 
 export { sanitizeRepoUpdate }
 
@@ -26,8 +26,8 @@ export function getRepoUpdateChains(get: () => AppState): Map<string, Promise<bo
 }
 
 export function createRepoUpdateActions(
-  set: Parameters<StateCreator<AppState>>[0],
-  get: Parameters<StateCreator<AppState>>[1]
+  set: AppStoreSet,
+  get: AppStoreGet
 ): Pick<RepoSlice, 'updateRepo'> {
   return {
     updateRepo: async (projectId, updates, options) => {
@@ -76,7 +76,7 @@ export function createRepoUpdateActions(
                   await callRuntimeRpc<{ repo: Repo }>(
                     target,
                     'repo.update',
-                    { repo: projectId, updates: sanitizedUpdates },
+                    { repo: projectId, updates: repoUpdateForRuntimeRpc(sanitizedUpdates) },
                     { timeoutMs: 15_000 }
                   )
                 ).repo

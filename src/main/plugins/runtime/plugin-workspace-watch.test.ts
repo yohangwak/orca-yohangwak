@@ -65,6 +65,7 @@ function pairedRuntime(layouts: RemoteLayoutSnapshotPersistence, hostId: () => E
     sendTerminal: async () => ({ accepted: false }),
     dispatchPluginNotification: async () => ({ delivered: false }),
     listAgentTasksByPaneKey: () => ({}),
+    requireStore: () => ({ getSettings: () => ({}) }),
     mobileSessionTabsByWorktree: new Map(),
     readRemoteLayoutWorkspace: (environmentId: string, worktreeId: string) =>
       layouts.getRemoteLayoutSnapshotWorkspace(environmentId, worktreeId)
@@ -194,6 +195,7 @@ describe('workspace.changed tabs', () => {
         sendTerminal: async () => ({ accepted: false }),
         dispatchPluginNotification: async () => ({ delivered: false }),
         listAgentTasksByPaneKey: () => ({}),
+        requireStore: () => ({ getSettings: () => ({}) }),
         mobileSessionTabsByWorktree: {
           get: () => ({
             tabs: [

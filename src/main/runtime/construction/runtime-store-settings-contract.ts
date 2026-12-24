@@ -1,7 +1,8 @@
+import type { NativeChatPromptSuggestionSettingsSlice } from '../../../shared/native-chat/settings/native-chat-appearance-settings'
 import type { GlobalSettings } from '../../../shared/settings/global-settings-types'
 import type { VoiceSettings } from '../../../shared/speech/speech-types'
 
-export type RuntimeStoreSettings = {
+export type RuntimeStoreSettings = Partial<Pick<GlobalSettings, 'uiLanguage'>> & {
   agentCliUpdateMode?: GlobalSettings['agentCliUpdateMode']
   checkAgentCliUpdates?: boolean
   agentCliAutoUpdateDefault?: GlobalSettings['agentCliAutoUpdateDefault']
@@ -135,14 +136,12 @@ export type RuntimeStoreSettings = {
   nativeChatPermissionMode?: GlobalSettings['nativeChatPermissionMode']
   nativeChatQueueFollowUps?: GlobalSettings['nativeChatQueueFollowUps']
   botFollowUps?: GlobalSettings['botFollowUps']
-  nativeChatCiResultLines?: GlobalSettings['nativeChatCiResultLines']
   nativeChatAutoContinueAfterUsageLimit?: GlobalSettings['nativeChatAutoContinueAfterUsageLimit']
   nativeChatIdleStopMinutes?: GlobalSettings['nativeChatIdleStopMinutes']
   nativeChatIdleCompaction?: GlobalSettings['nativeChatIdleCompaction']
   nativeChatBackgroundCompaction?: GlobalSettings['nativeChatBackgroundCompaction']
   nativeChatClaudeArtifactTool?: GlobalSettings['nativeChatClaudeArtifactTool']
   nativeChatInlineVisuals?: GlobalSettings['nativeChatInlineVisuals']
-  nativeChatPromptSuggestions?: GlobalSettings['nativeChatPromptSuggestions']
   experimentalSharedCodexServers?: GlobalSettings['experimentalSharedCodexServers']
   experimentalSharedCodexServersUserSet?: GlobalSettings['experimentalSharedCodexServersUserSet']
   experimentalSlackQuestionCards?: GlobalSettings['experimentalSlackQuestionCards']
@@ -151,4 +150,5 @@ export type RuntimeStoreSettings = {
   aiVaultSearch?: GlobalSettings['aiVaultSearch']
   sourceControlAi?: GlobalSettings['sourceControlAi']
   commitMessageAi?: GlobalSettings['commitMessageAi']
-}
+} & NativeChatPromptSuggestionSettingsSlice &
+  Pick<GlobalSettings, 'nativeChatCiResultLines' | 'nativeChatLinkBareGitHubReferences'>

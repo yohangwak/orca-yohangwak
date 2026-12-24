@@ -21,11 +21,22 @@ type MobileQuickPromptsContextValue = {
 const MobileQuickPromptsContext = createContext<MobileQuickPromptsContextValue | null>(null)
 const snapshotCache = new WeakMap<RpcClient, MobileQuickPromptsSnapshot>()
 
+export type MobileQuickPromptsController = Pick<
+  MobileSessionController,
+  | 'client'
+  | 'connState'
+  | 'pairedHostClient'
+  | 'showToast'
+  | 'worktreeBranch'
+  | 'worktreeName'
+  | 'worktreeRepo'
+>
+
 export function MobileNativeChatQuickPromptsProvider({
   controller,
   children
 }: {
-  controller: MobileSessionController
+  controller: MobileQuickPromptsController
   children: ReactNode
 }): React.JSX.Element {
   const client = controller.pairedHostClient ?? controller.client

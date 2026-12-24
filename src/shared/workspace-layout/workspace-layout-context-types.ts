@@ -1,8 +1,8 @@
 import type { LayoutClientVisibility } from './client-views/workspace-layout-client-visibility'
-import type { LayoutEffects, PaneOutcomeChanges } from './commands/workspace-layout-pane-outcomes'
+import type * as Pane from './commands/workspace-layout-pane-outcomes'
 import type { LayoutCommandResult, LayoutRefusalCode } from './workspace-layout-command-types'
 
-export type LayoutContext = {
+export type LayoutContext = Pane.PaneStartGuard & {
   visibility?: LayoutClientVisibility
   mintId: () => string
   /** Pane ids must be UUIDs (pane keys and PTY env carry them). */
@@ -30,9 +30,9 @@ export type LayoutApplyResult<Model> =
       ok: true
       model: Model
       result: LayoutCommandResult
-      effects: LayoutEffects
+      effects: Pane.LayoutEffects
       /** Leaf id → its new last outcome; null clears it. */
-      outcomes?: PaneOutcomeChanges
+      outcomes?: Pane.PaneOutcomeChanges
     }
   | { ok: false; code: LayoutRefusalCode }
 

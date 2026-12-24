@@ -1,5 +1,6 @@
 import type { PluginEventName } from '../../../shared/plugins/contributions/plugin-event-contribution'
 import { toWireWorkspaceId } from '../../runtime/session-tabs/person/person-workspace-target'
+import type { NotificationSettings } from '../../../shared/notifications/notification-settings-types'
 import type { PluginAgentStatusChangedPayload } from '../../../shared/plugins/events/plugin-events'
 import { PLUGIN_WORKSPACE_TERMINAL_LIMIT } from '../../../shared/plugins/workers/plugin-host-api-workspace-context'
 import type { PluginRuntimeDelegate } from '../workers/host-api/plugin-host-service-bindings'
@@ -54,6 +55,7 @@ type RuntimeDelegateSource = Omit<
     worktreeId: string
   ): PluginTabSnapshotSource | undefined
   onWorkspaceTabsChanged?: PluginRuntimeDelegate['onWorkspaceTabsChanged']
+  requireStore(): { getSettings(): { notifications?: NotificationSettings } }
 }
 
 /** Main's runtime, plus the hook server's agent rows, as the plugin host's delegate. */
@@ -69,7 +71,11 @@ export function pluginRuntimeDelegate(
     resolveActiveWorktreeContext: () => runtime.resolveActiveWorktreeContext(),
     listTerminals: (...args) => runtime.listTerminals(...args),
     sendTerminal: (...args) => runtime.sendTerminal(...args),
-    dispatchPluginNotification: (input) => runtime.dispatchPluginNotification(input),
+    // Under the notifications switch, as an owner notice is: off reaches neither the desktop nor phones.
+    dispatchPluginNotification: async (input) =>
+      runtime.requireStore().getSettings().notifications?.enabled === false
+        ? { delivered: false }
+        : runtime.dispatchPluginNotification(input),
     listAgentStatuses: agentStatuses,
     listAgentTaskTitles: pluginAgentTaskTitles(() => runtime.listAgentTasksByPaneKey()),
     ...(runtime.mobileSessionTabsByWorktree

@@ -85,6 +85,7 @@ export const reposApi = {
   }): Promise<string[]> => ipcRenderer.invoke('repos:searchBaseRefs', args),
 
   searchBaseRefDetails: (args: {
+    wakeWslDistro?: boolean
     repoId: string
     query: string
     limit?: number
