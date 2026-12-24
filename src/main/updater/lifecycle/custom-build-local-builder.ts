@@ -3,47 +3,65 @@ import { createWriteStream, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { app } from 'electron'
-import { progressForBuildLine } from './custom-build-release-check'
+import { stageForBuildLine, type BuildStage } from './custom-build-release-check'
+
+const GIT_PROGRESS_LINE = /^[A-Z][a-z ]+:\s+\d+% \(/
+
+function createLineReader(onLine: (line: string) => void): (text: string) => void {
+  let pending = ''
+  return (text) => {
+    const lines = (pending + text).split(/[\r\n]+/)
+    pending = lines.pop() ?? ''
+    for (const line of lines) {
+      if (line.trim()) {
+        onLine(line.trim())
+      }
+    }
+  }
+}
 
 export function runLocalBuilderBuild(opts: {
   builderScript: string
   version: string
-  onProgress: (percent: number) => void
+  onProgress: (stage: BuildStage) => void
   onSuccess: () => void
   onError: (message: string) => void
 }): void {
-  let percent = 5
+  let stage: BuildStage = { percent: 5 }
   const safeTmpDir = existsSync(tmpdir()) ? tmpdir() : '/tmp'
   const logPath = join(safeTmpDir, 'orca-custom-update.log')
   const logStream = createWriteStream(logPath, { flags: 'w' })
   logStream.on('error', () => {})
-  let lastErrorLine = ''
-  opts.onProgress(percent)
+  let fatalLine = ''
+  let lastStderrLine = ''
+  opts.onProgress(stage)
 
   const child = spawn(opts.builderScript, ['--ai-resolve', '--stage-only', '--deploy-all'], {
     env: { ...process.env, ORCA_BACKGROUND_LAUNCH: '1' },
     stdio: ['ignore', 'pipe', 'pipe']
   })
-  const onChunk = (chunk: Buffer, isErr: boolean): void => {
-    const text = chunk.toString('utf8')
-    logStream.write(text)
-    for (const raw of text.split(/\r?\n/)) {
-      const line = raw.trim()
-      if (!line) {
-        continue
-      }
-      if (isErr || line.startsWith('ERROR:')) {
-        lastErrorLine = line
-      }
-      const next = progressForBuildLine(line, percent)
-      if (next !== percent) {
-        percent = next
-        opts.onProgress(percent)
-      }
+  const onLine = (line: string, isErr: boolean): void => {
+    if (line.startsWith('ERROR:')) {
+      fatalLine = line
+    } else if (isErr && !GIT_PROGRESS_LINE.test(line)) {
+      lastStderrLine = line
+    }
+    const next = stageForBuildLine(line, stage)
+    if (next.percent !== stage.percent || next.detail !== stage.detail) {
+      stage = next
+      opts.onProgress(stage)
     }
   }
-  child.stdout?.on('data', (chunk: Buffer) => onChunk(chunk, false))
-  child.stderr?.on('data', (chunk: Buffer) => onChunk(chunk, true))
+  const readStdout = createLineReader((line) => onLine(line, false))
+  const readStderr = createLineReader((line) => onLine(line, true))
+  child.stdout?.setEncoding('utf8').on('data', (text: string) => {
+    logStream.write(text)
+    readStdout(text)
+  })
+  child.stderr?.setEncoding('utf8').on('data', (text: string) => {
+    logStream.write(text)
+    readStderr(text)
+  })
   child.on('error', (err) => {
     logStream.end()
     opts.onError(`커스텀 업데이트 실행 실패: ${err.message} (로그: ${logPath})`)
@@ -54,7 +72,8 @@ export function runLocalBuilderBuild(opts: {
       opts.onSuccess()
       return
     }
-    const tail = lastErrorLine ? ` — ${lastErrorLine.slice(0, 160)}` : ''
+    const reason = fatalLine || lastStderrLine
+    const tail = reason ? ` — ${reason.slice(0, 300)}` : ''
     opts.onError(`커스텀 업데이트 실패 (exit ${code ?? 'unknown'}${tail}). 로그: ${logPath}`)
   })
 }

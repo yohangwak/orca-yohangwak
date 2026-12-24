@@ -11,16 +11,21 @@ const CUSTOM_MAC_ASSET_NAME = 'orca-yohangwak-mac-arm64.zip'
 const CUSTOM_WIN_PORTABLE_ASSET_NAME = 'orca-yohangwak-win-x64-portable.zip'
 const CUSTOM_WIN_SETUP_ASSET_NAME = 'orca-yohangwak-win-x64-setup.exe'
 
-const PROGRESS_STAGES: readonly (readonly [string, number])[] = [
-  ['==> Fetching', 10],
-  ['==> Merging', 18],
-  ['==> Resolving merge conflicts', 25],
-  ['==> Syncing workspace', 35],
-  ['==> Building desktop', 48],
-  ['==> Packaging macOS', 72],
-  ['==> Staging and signing', 84],
-  ['==> Deploying', 90],
-  ['==> Pushing', 95]
+export type BuildStage = { percent: number; detail?: string }
+
+const PROGRESS_STAGES: readonly (readonly [string, number, string])[] = [
+  ['==> Fetching', 10, '최신 코드 받는 중'],
+  ['==> Merging', 18, '최신 버전 합치는 중'],
+  ['==> Resolving merge conflicts', 25, 'AI가 충돌 해결 중 (10분 안팎)'],
+  ['==> Verifying AI-resolved merge', 30, '합친 코드 검증 중'],
+  ['==> Verification failed', 32, 'AI가 오류 고치는 중'],
+  ['==> Syncing workspace', 35, '구성 요소 설치 중'],
+  ['==> Building desktop', 48, '앱 빌드 중'],
+  ['==> build:desktop failed', 60, 'AI가 빌드 오류 고치는 중'],
+  ['==> Packaging macOS', 72, '앱 묶는 중'],
+  ['==> Staging and signing', 84, '앱 서명 중'],
+  ['==> Deploying', 90, '다른 맥에 배포 중'],
+  ['==> Pushing', 95, '릴리스 올리는 중']
 ]
 
 export type CustomReleaseCheck = {
@@ -178,13 +183,10 @@ export function selectPlatformReleaseAsset(
   return { assetUrl: found.browser_download_url, assetName: targetName }
 }
 
-export function progressForBuildLine(line: string, current: number): number {
-  for (const [marker, target] of PROGRESS_STAGES) {
-    if (line.includes(marker)) {
-      return Math.max(current, target)
-    }
-  }
-  return current
+/** Percent never goes back, but the stage can: a failed check returns to fixing. */
+export function stageForBuildLine(line: string, current: BuildStage): BuildStage {
+  const stage = PROGRESS_STAGES.find(([marker]) => line.includes(marker))
+  return stage ? { percent: Math.max(current.percent, stage[1]), detail: stage[2] } : current
 }
 
 async function fetchJsonWithTimeout(url: string): Promise<unknown> {

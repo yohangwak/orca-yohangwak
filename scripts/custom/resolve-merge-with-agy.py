@@ -14,6 +14,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import signal
 import subprocess
 import sys
@@ -29,21 +30,34 @@ BILLED_ENV = (
     'GOOGLE_APPLICATION_CREDENTIALS',
     'GOOGLE_GENAI_USE_VERTEXAI',
 )
-SETTINGS = {
-    'useG1Credits': False,
-    'toolPermission': 'proceed-in-sandbox',
-    'permissions': {
-        'allow': ['read_file', 'list_dir', 'find_by_name', 'grep_search', 'edit_file', 'write_file'],
-        'deny': [
-            'invoke_subagent',
-            'run_workflow',
-            'run_command',
-            'command(git)',
-            'command(gh)',
-            'command(ssh)',
-        ],
-    },
-}
+MAX_ATTEMPTS = 3
+CONFLICT_MARKER = re.compile(r'^(<{7}|={7}|>{7})', re.M)
+DENIED_HINT = (
+    '\n\nA previous attempt was cancelled because a tool call needed approval. Its edits are kept on disk.\n'
+    'Only use the file tools, with absolute paths inside {repo_dir}. Never read outside it, and run no commands.\n'
+    'Re-check the files and finish whatever is still unresolved.'
+)
+
+
+def build_settings(repo_dir: Path) -> dict:
+    # agy ignores a bare tool name; a grant needs `action(<absolute path>)`.
+    return {
+        'useG1Credits': False,
+        'toolPermission': 'proceed-in-sandbox',
+        'permissions': {
+            'allow': [f'read_file({repo_dir})', f'write_file({repo_dir})'],
+            'deny': [f'write_file({repo_dir}/.git)', 'command(*)'],
+        },
+    }
+
+
+def conflicts_resolved(repo_dir: Path, conflicts: list[str]) -> bool:
+    paths = [repo_dir / name for name in conflicts]
+    return not any(
+        CONFLICT_MARKER.search(path.read_text(encoding='utf-8', errors='replace'))
+        for path in paths
+        if path.is_file()
+    )
 
 
 def load_agy_helpers():
@@ -90,6 +104,61 @@ def build_prompt(
         'Only edit/write files — do NOT run shell or git commands (the outer script will run git add, typecheck, lint, and commit).\n'
         'When finished, reply concisely listing the files you edited.'
     )
+
+
+def run_agy(agy, repo_dir: Path, prompt: str, args, cancelled) -> tuple[str | None, bool]:
+    """Return (answer, denied). Stop signals and quota limits raise agy.Failure."""
+    with agy.review_lock(agy.LOCK_FILE, True, cancelled), tempfile.TemporaryDirectory(
+        prefix='my-orca-merge-agy-'
+    ) as tmp:
+        settings_path = Path(tmp) / 'settings.json'
+        agy.write_new(settings_path, json.dumps(build_settings(repo_dir)).encode())
+        before = agy.quota_snapshot(repo_dir, agy.run_process, cancelled)
+        output = agy.ReviewOutput(before)
+        start = datetime.now(timezone.utc)
+        next_poll = time.monotonic()
+
+        def monitor():
+            nonlocal next_poll
+            cancelled()
+            now = time.monotonic()
+            if agy.QUOTA_MIRROR is not None and now >= next_poll:
+                next_poll = now + 1
+                sample = agy.live_quota(agy.QUOTA_MIRROR, start)
+                if sample:
+                    output.check_running_quota(sample)
+
+        command = [
+            'agy',
+            '-p',
+            prompt,
+            '--model',
+            args.model,
+            '--effort',
+            EFFORT,
+            '--sandbox',
+            '--settings',
+            str(settings_path),
+            '--output-format',
+            'stream-json',
+        ]
+        rc = agy.run_process(
+            command,
+            cwd=repo_dir,
+            timeout=args.timeout_min * 60,
+            on_line=output.line,
+            on_idle=monitor,
+        )
+        text = None
+        try:
+            text, _tokens = output.response(rc)
+        except agy.Failure as exc:
+            # Exit 4 is the denial itself; stop signals (7) and quota (6) always win.
+            if not output.denied or exc.code != 4:
+                raise
+        after = agy.quota_snapshot(repo_dir, agy.run_process, cancelled)
+        agy.compare_reset(before, after)
+        return text, output.denied
 
 
 def main() -> int:
@@ -143,62 +212,28 @@ def main() -> int:
 
     prompt = build_prompt(repo_dir, args.target_tag, conflicts, fix_errors_text)
     began = time.monotonic()
-    with agy.review_lock(agy.LOCK_FILE, True, cancelled), tempfile.TemporaryDirectory(
-        prefix='my-orca-merge-agy-'
-    ) as tmp:
-        settings_path = Path(tmp) / 'settings.json'
-        agy.write_new(settings_path, json.dumps(SETTINGS).encode())
-        before = agy.quota_snapshot(repo_dir, agy.run_process, cancelled)
-        output = agy.ReviewOutput(before)
-        start = datetime.now(timezone.utc)
-        next_poll = time.monotonic()
-
-        def monitor():
-            nonlocal next_poll
-            cancelled()
-            now = time.monotonic()
-            if agy.QUOTA_MIRROR is not None and now >= next_poll:
-                next_poll = now + 1
-                sample = agy.live_quota(agy.QUOTA_MIRROR, start)
-                if sample:
-                    output.check_running_quota(sample)
-
-        command = [
-            'agy',
-            '-p',
-            prompt,
-            '--model',
-            args.model,
-            '--effort',
-            EFFORT,
-            '--sandbox',
-            '--settings',
-            str(settings_path),
-            '--output-format',
-            'stream-json',
-        ]
+    text = None
+    for attempt in range(1, MAX_ATTEMPTS + 1):
         try:
-            rc = agy.run_process(
-                command,
-                cwd=repo_dir,
-                timeout=args.timeout_min * 60,
-                on_line=output.line,
-                on_idle=monitor,
-            )
-            text, _tokens = output.response(rc)
+            text, denied = run_agy(agy, repo_dir, prompt, args, cancelled)
         except agy.Failure as exc:
             print(f'resolve-merge-with-agy: {exc}', file=sys.stderr)
             return exc.code
         except (OSError, subprocess.TimeoutExpired) as exc:
             print(f'resolve-merge-with-agy: agy 실행 실패 또는 시간 초과: {exc}', file=sys.stderr)
             return 4
-
-        try:
-            after = agy.quota_snapshot(repo_dir, agy.run_process, cancelled)
-            agy.compare_reset(before, after)
-        except agy.Failure as exc:
-            print(f'resolve-merge-with-agy: {exc}', file=sys.stderr)
-            return exc.code
+        if not denied:
+            break
+        if fix_errors_text is None and conflicts_resolved(repo_dir, conflicts):
+            break
+        print(f'resolve-merge-with-agy: 도구 거부로 중단됨 ({attempt}/{MAX_ATTEMPTS})', file=sys.stderr)
+        if attempt == 1:
+            prompt += DENIED_HINT.format(repo_dir=repo_dir)
+    else:
+        if fix_errors_text is None:
+            print('resolve-merge-with-agy: 도구 거부가 반복되어 충돌을 끝까지 풀지 못했습니다', file=sys.stderr)
+            return 4
+        # Edits so far are on disk; the caller re-verifies them.
 
     print(
         f'resolve-merge-with-agy: {args.model} (--effort {EFFORT}) 완료 ({time.monotonic() - began:.0f}초)',

@@ -14,6 +14,7 @@ function isAnimatedGif(url: string | undefined): boolean {
 export function UpdateDownloadingContent({
   version,
   percent,
+  detail,
   changelog,
   prefersReducedMotion,
   mediaFailed,
@@ -25,6 +26,7 @@ export function UpdateDownloadingContent({
 }: {
   version: string
   percent: number
+  detail?: string
   changelog: ChangelogData | null
   prefersReducedMotion: boolean
   mediaFailed: boolean
@@ -100,9 +102,11 @@ export function UpdateDownloadingContent({
       <div className="flex flex-col gap-2 mt-1">
         <Progress value={percent} className="h-1.5" />
         <p className="text-xs text-muted-foreground">
-          {t('auto.components.UpdateCard.downloadingPercent', 'Downloading... {{percent}}%', {
-            percent
-          })}
+          {detail
+            ? `${detail} · ${percent}%`
+            : t('auto.components.UpdateCard.downloadingPercent', 'Downloading... {{percent}}%', {
+                percent
+              })}
         </p>
       </div>
     </div>

@@ -175,8 +175,8 @@ export class CustomSafeUpdaterSetup extends UpdaterSetup {
     void shell.openExternal(this.customReleaseUrl || CUSTOM_RELEASES_PAGE)
   }
 
-  private emitDownloading(percent: number, version: string): void {
-    const status: UpdateStatus = { state: 'downloading', percent, version }
+  private emitDownloading(percent: number, version: string, detail?: string): void {
+    const status: UpdateStatus = { state: 'downloading', percent, version, detail }
     this.sendStatus(status, { force: true })
   }
 
@@ -239,7 +239,7 @@ export class CustomSafeUpdaterSetup extends UpdaterSetup {
     runLocalBuilderBuild({
       builderScript,
       version,
-      onProgress: (percent) => this.emitDownloading(percent, version),
+      onProgress: ({ percent, detail }) => this.emitDownloading(percent, version, detail),
       onSuccess: () => {
         this.customBuildInFlight = false
         this.emitDownloaded(version)

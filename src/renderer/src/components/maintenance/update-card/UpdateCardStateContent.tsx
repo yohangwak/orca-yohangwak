@@ -145,6 +145,7 @@ export function UpdateCardStateContent({
       <UpdateDownloadingContent
         version={status.version}
         percent={status.percent}
+        detail={status.detail}
         changelog={changelog}
         prefersReducedMotion={prefersReducedMotion}
         mediaFailed={mediaFailed}

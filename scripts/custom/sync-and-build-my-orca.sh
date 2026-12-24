@@ -167,6 +167,20 @@ verify_merge_tree() {
   return 0
 }
 
+AI_FAIL_REASON=""
+
+run_ai_resolver() {
+  local ai_log
+  ai_log="$(mktemp "${TMPDIR:-/tmp}/my-orca-ai-resolver.XXXXXX")"
+  if python3 -B "${SCRIPT_DIR}/resolve-merge-with-agy.py" --repo-dir "$REPO_DIR" "$@" 2>&1 | tee "$ai_log"; then
+    rm -f "$ai_log"
+    return 0
+  fi
+  AI_FAIL_REASON="$(sed -n 's/^resolve-merge-with-agy: //p' "$ai_log" | tail -n 1)"
+  rm -f "$ai_log"
+  return 1
+}
+
 resolve_merge_with_ai() {
   local target_tag="$1"
   local conflicts=()
@@ -181,9 +195,7 @@ resolve_merge_with_ai() {
   echo "==> Resolving merge conflicts with agy (gemini-4-neon-high subscription, ${target_tag}):"
   printf '  - %s\n' "${conflicts[@]}"
 
-  if ! python3 -B "${SCRIPT_DIR}/resolve-merge-with-agy.py" \
-    --repo-dir "$REPO_DIR" \
-    --target-tag "$target_tag"; then
+  if ! run_ai_resolver --target-tag "$target_tag"; then
     return 1
   fi
 
@@ -198,6 +210,7 @@ resolve_merge_with_ai() {
     if [[ -n "$marker_hits" ]]; then
       echo "ERROR: Conflict markers still remain after AI edit:" >&2
       echo "$marker_hits" >&2
+      AI_FAIL_REASON="conflict markers remain"
       return 1
     fi
   fi
@@ -211,19 +224,17 @@ resolve_merge_with_ai() {
   fi
 
   local verify_err_log
-  verify_err_log="$(mktemp "${TMPDIR:-/tmp}/my-orca-merge-verify.XXXXXX.log")"
+  verify_err_log="$(mktemp "${TMPDIR:-/tmp}/my-orca-merge-verify.XXXXXX")"
   local fix_pass=0
   while ! verify_merge_tree "$verify_err_log"; do
     fix_pass=$((fix_pass + 1))
     if [[ "$fix_pass" -gt 2 ]]; then
+      AI_FAIL_REASON="still failing after 2 AI fixes: $(grep -m 1 -E 'error TS[0-9]+|[Ee]rror:|error ' "$verify_err_log" | cut -c1-160 || true)"
       rm -f "$verify_err_log"
       return 1
     fi
     echo "==> Verification failed after pass ${fix_pass}; running AI error-fix pass ${fix_pass}/2 (gemini-4-neon-high)..."
-    if ! python3 -B "${SCRIPT_DIR}/resolve-merge-with-agy.py" \
-      --repo-dir "$REPO_DIR" \
-      --target-tag "$target_tag" \
-      --fix-errors-file "$verify_err_log"; then
+    if ! run_ai_resolver --target-tag "$target_tag" --fix-errors-file "$verify_err_log"; then
       rm -f "$verify_err_log"
       return 1
     fi
@@ -251,7 +262,7 @@ if [[ "$VERIFY_ONLY" -ne 1 && "$INSTALL_STAGED" -ne 1 && "$SYNC_UPSTREAM" -eq 1 
     if ! git merge --no-ff upstream/main -m "Merge upstream/main (${LATEST_TAG}) into my-orca"; then
       if [[ "$AI_RESOLVE" -eq 1 ]]; then
         if ! resolve_merge_with_ai "${LATEST_TAG}"; then
-          echo "ERROR: AI conflict resolution or verification failed; aborting merge cleanly." >&2
+          echo "ERROR: AI merge failed and was rolled back (${AI_FAIL_REASON:-see log})." >&2
           git merge --abort || true
           git reset --hard HEAD || true
           git clean -fd -- src mobile config || true
@@ -292,12 +303,11 @@ elif [[ "$VERIFY_ONLY" -ne 1 ]]; then
   pnpm -C mobile install --frozen-lockfile
 
   echo "==> Building desktop + mobile-web + native..."
-  BUILD_ERR_LOG="$(mktemp "${TMPDIR:-/tmp}/my-orca-build-desktop.XXXXXX.log")"
+  BUILD_ERR_LOG="$(mktemp "${TMPDIR:-/tmp}/my-orca-build-desktop.XXXXXX")"
   if ! pnpm run build:desktop 2>&1 | tee "$BUILD_ERR_LOG"; then
     if [[ "$AI_RESOLVE" -eq 1 ]]; then
       echo "==> build:desktop failed; running AI build-fix pass 1/1 (gemini-4-neon-high)..."
-      if python3 -B "${SCRIPT_DIR}/resolve-merge-with-agy.py" \
-          --repo-dir "$REPO_DIR" \
+      if run_ai_resolver \
           --target-tag "${LATEST_TAG:-v${BASE_VER}}" \
           --fix-errors-file "$BUILD_ERR_LOG" \
         && stage_merge_changes \
@@ -322,7 +332,7 @@ elif [[ "$VERIFY_ONLY" -ne 1 ]]; then
           fi
         fi
       else
-        echo "ERROR: AI build-fix failed; rolling back cleanly." >&2
+        echo "ERROR: AI build-fix failed; rolling back cleanly (${AI_FAIL_REASON:-build still failing})." >&2
         rm -f "$BUILD_ERR_LOG"
         if [[ "$DID_SYNC_MERGE" -eq 1 ]]; then
           git reset --hard "$PRE_SYNC_HEAD" || true
