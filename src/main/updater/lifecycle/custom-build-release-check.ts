@@ -24,8 +24,7 @@ const PROGRESS_STAGES: readonly (readonly [string, number, string])[] = [
   ['==> build:desktop failed', 60, 'AI가 빌드 오류 고치는 중'],
   ['==> Packaging macOS', 72, '앱 묶는 중'],
   ['==> Staging and signing', 84, '앱 서명 중'],
-  ['==> Deploying', 90, '다른 맥에 배포 중'],
-  ['==> Pushing', 95, '릴리스 올리는 중']
+  ['==> Checking that the built app starts', 92, '앱이 켜지는지 확인 중']
 ]
 
 export type CustomReleaseCheck = {

@@ -31,6 +31,8 @@ BILLED_ENV = (
     'GOOGLE_GENAI_USE_VERTEXAI',
 )
 MAX_ATTEMPTS = 3
+MAX_CONTEXT_CHARS = 80_000
+MAX_FILE_DIFF_CHARS = 14_000
 CONFLICT_MARKER = re.compile(r'^(<{7}|={7}|>{7})', re.M)
 DENIED_HINT = (
     '\n\nA previous attempt was cancelled because a tool call needed approval. Its edits are kept on disk.\n'
@@ -46,7 +48,11 @@ def build_settings(repo_dir: Path) -> dict:
         'toolPermission': 'proceed-in-sandbox',
         'permissions': {
             'allow': [f'read_file({repo_dir})', f'write_file({repo_dir})'],
-            'deny': [f'write_file({repo_dir}/.git)', 'command(*)'],
+            'deny': [
+                f'write_file({repo_dir}/.git)',
+                f'write_file({repo_dir}/scripts/custom)',
+                'command(*)',
+            ],
         },
     }
 
@@ -58,6 +64,42 @@ def conflicts_resolved(repo_dir: Path, conflicts: list[str]) -> bool:
         for path in paths
         if path.is_file()
     )
+
+
+def git(repo_dir: Path, *args: str) -> str:
+    return subprocess.run(
+        ['git', '-C', str(repo_dir), *args], check=True, capture_output=True, text=True, errors='replace'
+    ).stdout
+
+
+def merge_context(repo_dir: Path, conflicts: list[str]) -> str:
+    """What we changed in each file, and where upstream moved the code of files it deleted."""
+    base = git(repo_dir, 'merge-base', 'HEAD', 'MERGE_HEAD').strip()
+    parts, room = [], MAX_CONTEXT_CHARS
+    for name in conflicts:
+        ours = git(repo_dir, 'diff', '--no-ext-diff', '-U2', base, 'HEAD', '--', name)[:MAX_FILE_DIFF_CHARS]
+        note = ''
+        if not git(repo_dir, 'ls-tree', 'MERGE_HEAD', '--', name):
+            removal = git(
+                repo_dir, 'log', '-1', '--no-renames', '--diff-filter=D', '--format=%h %s', f'{base}..MERGE_HEAD', '--', name
+            ).strip()
+            added = (
+                git(repo_dir, 'show', '--no-renames', '--diff-filter=A', '--name-only', '--format=', removal.split()[0])
+                if removal
+                else ''
+            )
+            files = [f for f in added.splitlines() if '.test.' not in f][:40]
+            note = (
+                f'Upstream DELETED this file ({removal}). Move our change below to where its code lives now, and '
+                'point every import there. This path will be deleted after you finish: leave no stub or re-export.\n'
+                'Files that commit added:\n' + '\n'.join(f'- {f}' for f in files) + '\n'
+            )
+        part = f'### {name}\n{note}Our change to it:\n{ours}\n'
+        if len(part) > room:
+            break
+        room -= len(part)
+        parts.append(part)
+    return '\n'.join(parts)
 
 
 def load_agy_helpers():
@@ -90,9 +132,11 @@ def build_prompt(
             'violations via small helper extractions under src/, mobile/, or config/).\n'
             'Preserve BOTH upstream/main changes AND our my-orca custom PRs/patches '
             '(including Quick Prompts mobile bar and custom-build updater guard).\n'
+            'Fix the product code; never drop, skip or weaken a test case or an expect() to pass.\n'
             'Only edit/write files — do NOT run shell or git commands (the outer script will stage, re-verify, and commit).\n'
             'When finished, reply concisely listing the files you edited.'
         )
+    context = merge_context(repo_dir, conflicts)
     files_list = '\n'.join(f'- {f}' for f in conflicts)
     return (
         f'You are in {repo_dir} on branch my-orca mid-merge with upstream/main ({target_tag}).\n'
@@ -100,9 +144,12 @@ def build_prompt(
         'Resolve ALL git conflict markers (<<<<<<<, =======, >>>>>>>) in the unmerged files above.\n'
         'Preserve BOTH upstream/main changes AND our my-orca custom PRs/patches '
         '(including Quick Prompts mobile bar and custom-build updater guard).\n'
+        'Upstream may have moved the code we changed into other files: put our change there, do not bring old code back.\n'
+        'Tests may follow moved imports, but never drop, skip or weaken a case or an expect().\n'
         'Respect oxlint max-lines (300/400 lines) by extracting small helper modules under src/ or mobile/ if needed.\n'
         'Only edit/write files — do NOT run shell or git commands (the outer script will run git add, typecheck, lint, and commit).\n'
-        'When finished, reply concisely listing the files you edited.'
+        'When finished, reply concisely listing the files you edited.\n\n'
+        f'{context}'
     )
 
 
