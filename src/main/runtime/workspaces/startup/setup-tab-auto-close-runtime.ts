@@ -1,6 +1,7 @@
 import { OrcaRuntimeWithWindowOwnership } from '../../window-ownership/orca-runtime-window-ownership'
 import { startedMainTerminalSurfaces } from '../../terminal/surface/main-terminal-surfaces'
 import { closeInMainLayout } from '../../session-tabs/layout/main-layout-close-command'
+import { isTerminalTabPinnedInSession } from '../../session-tabs/terminal-retirement/paired-host-terminal-close'
 import { parsePaneKey } from '../../../../shared/workspace-layout/stable-pane-id'
 import { SetupTabAutoClose } from './setup-tab-auto-close'
 import { closeFinishedSetupTab } from './setup-tab-close'
@@ -10,7 +11,7 @@ export abstract class OrcaRuntimeWithSetupTabAutoClose extends OrcaRuntimeWithWi
   protected readonly setupTabAutoClose = new SetupTabAutoClose({
     isEnabled: () => this.isSetupTabAutoCloseEnabled(),
     subscribeToData: (ptyId, listener) => this.subscribeToTerminalData(ptyId, listener),
-    readRecentOutput: (ptyId) => this.recentPtyOutputById.get(ptyId)?.read(),
+    readRecentOutput: (ptyId) => this.recentPtyOutputs.read(ptyId),
     hasUserDrivenInput: (ptyId) => this.hasSetupTabUserDrivenInput(ptyId),
     isFreshProcess: (ptyId) =>
       this.terminalRunFacts.read(ptyId, this.ptysById.get(ptyId)?.incarnationId).freshSpawn,
@@ -73,6 +74,12 @@ export abstract class OrcaRuntimeWithSetupTabAutoClose extends OrcaRuntimeWithWi
     )
   }
 
+  private isSetupTabPinned(worktreeId: string, tabId: string): boolean {
+    return this.getWorkspaceSessionHostIdsForTab(worktreeId, tabId).some((hostId) =>
+      isTerminalTabPinnedInSession(this.store?.getWorkspaceSession?.(hostId), { worktreeId, tabId })
+    )
+  }
+
   /** Closes a finished Setup tab if it is single-pane, unpinned and not the workspace's last tab. */
   private closeSetupTabAfterSuccess(ptyId: string): Promise<unknown> {
     const mainSurfaces = startedMainTerminalSurfaces(this)
@@ -94,7 +101,7 @@ export abstract class OrcaRuntimeWithSetupTabAutoClose extends OrcaRuntimeWithWi
                 tabId: at.tabId,
                 leafId: at.leafId
               }) === 'last-pane',
-        isPinned: (at) => this.isTabPinnedInAnySession(at.worktreeId, at.tabId),
+        isPinned: (at) => this.isSetupTabPinned(at.worktreeId, at.tabId),
         countOtherTabs: (at) => {
           // Main-owned layouts (including rooms) and desktop windows re-check remaining surfaces at close time.
           if (mainSurfaces || this.hasAuthoritativeWindow()) {
@@ -126,7 +133,7 @@ export abstract class OrcaRuntimeWithSetupTabAutoClose extends OrcaRuntimeWithWi
                   this.applyLayoutCommand(command, {
                     admit: () => !this.hasSetupTabUserDrivenInput(ptyId)
                   }),
-                stop: (ptyIds, addressed) => this.stopExplicitlyClosedTabPtys(ptyIds, addressed),
+                stop: (ptyIds, addressed) => this.explicitCloseStops.stop(ptyIds, addressed),
                 remoteSessionIdOf: (id) =>
                   this.getWorkspaceSessionForWorktree(at.worktreeId)?.remoteSessionIdsByTabId?.[id]
               },
@@ -144,10 +151,10 @@ export abstract class OrcaRuntimeWithSetupTabAutoClose extends OrcaRuntimeWithWi
               .closeTerminalTab(at.tabId, at.worktreeId, { autoCloseSetup: true })
               .catch(keepWhenRefused)
           } else {
-            await this.closeHostTerminalTab(`id:${at.worktreeId}`, at.tabId, {
+            await this.explicitTabClose.closeHostTab(`id:${at.worktreeId}`, at.tabId, {
               reason: 'user',
               autoCloseSetup: {
-                isPinned: (tabId) => this.isTabPinnedInAnySession(at.worktreeId, tabId),
+                isPinned: (tabId) => this.isSetupTabPinned(at.worktreeId, tabId),
                 hasUserDrivenInput: () => this.hasSetupTabUserDrivenInput(ptyId),
                 leafId: at.leafId,
                 ptyId
