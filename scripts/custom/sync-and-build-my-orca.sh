@@ -11,6 +11,7 @@ export TMPDIR="/private/tmp"
 export PYTHONDONTWRITEBYTECODE=1
 export ORCA_BACKGROUND_LAUNCH=1
 export CSC_IDENTITY_AUTO_DISCOVERY=false
+ulimit -n 10240 2>/dev/null || true # launchd starts jobs at 256
 
 SCRIPT_SOURCE="${BASH_SOURCE[0]}"
 while [[ -L "$SCRIPT_SOURCE" ]]; do
@@ -22,7 +23,19 @@ while [[ -L "$SCRIPT_SOURCE" ]]; do
   fi
 done
 SCRIPT_DIR="$(cd "$(dirname "$SCRIPT_SOURCE")" && pwd)"
-REPO_DIR="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+SOURCE_DIR="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+STATE_DIR="${HOME}/.local/share/orca-custom"
+# Merges and builds run in their own clone, so work in SOURCE_DIR never blocks an update.
+# ORCA_CUSTOM_BRANCH and ORCA_CUSTOM_MERGE_TARGET let a scratch worktree rehearse one in place.
+if [[ -n "${ORCA_CUSTOM_BRANCH:-}" ]]; then
+  REPO_DIR="$SOURCE_DIR"
+  STATE_DIR="${SOURCE_DIR}/dist/rehearsal-state"
+else
+  REPO_DIR="${STATE_DIR}/build"
+fi
+LOCK_DIR="${STATE_DIR}/lock"
+READY_FILE="${STATE_DIR}/ready"
+FAILED_FILE="${STATE_DIR}/failed"
 TARGET_APP="/Applications/Orca Custom.app"
 STAGING_APP="/Applications/.Orca Custom.app.staging"
 PREPARED_APP="${REPO_DIR}/dist/Orca Custom.app"
@@ -31,7 +44,7 @@ CUSTOM_REMOTE="custom"
 CUSTOM_REPO_SLUG="yohangwak/orca-yohangwak"
 LOG_DIR="${HOME}/Library/Logs/orca-custom"
 PREVIOUS_APP="/Applications/.Orca Custom.app.previous"
-DEPLOY_MARKER="${REPO_DIR}/dist/.deploy-after-install"
+DEPLOY_MARKER="${STATE_DIR}/deploy-after-install"
 MERGE_CHECKS="${SCRIPT_DIR}/merge-checks.py"
 
 SYNC_UPSTREAM=1
@@ -42,6 +55,7 @@ VERIFY_ONLY=0
 STAGE_ONLY=0
 INSTALL_STAGED=0
 DEPLOY_INSTALLED=0
+PREPARE=0
 
 usage() {
   cat <<'EOF'
@@ -51,6 +65,7 @@ Options:
   --no-sync         Skip git fetch/merge from upstream/main and rebuild current HEAD.
   --ai-resolve      On merge conflict with upstream/main, invoke agy (gemini-4-neon-high subscription) to resolve + verify before aborting.
   --stage-only      Build, sign, and verify into dist/Orca Custom.app without touching /Applications/Orca Custom.app.
+  --prepare         Hourly job: when upstream released something newer than the installed app, build it ahead of time.
   --install-staged  Atomically install the already-built dist/Orca Custom.app into /Applications/Orca Custom.app.
   --deploy-all      After this Mac has run the new app for a minute, deploy it to Mac-Office & MacBook (if reachable) and push the release tag.
   --deploy-installed  Wait for the installed app to run, then deploy it (started by --install-staged).
@@ -68,6 +83,7 @@ while [[ $# -gt 0 ]]; do
     --stage-only) STAGE_ONLY=1; shift ;;
     --install-staged) INSTALL_STAGED=1; shift ;;
     --deploy-installed) DEPLOY_INSTALLED=1; shift ;;
+    --prepare) PREPARE=1; STAGE_ONLY=1; AI_RESOLVE=1; shift ;;
     --force) FORCE_REPLACE=1; shift ;;
     --verify-only) VERIFY_ONLY=1; shift ;;
     -h|--help) usage; exit 0 ;;
@@ -75,22 +91,90 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-cd "$REPO_DIR"
+mkdir -p "$STATE_DIR"
 
-if [[ "$VERIFY_ONLY" -ne 1 ]]; then
+open_run_log() {
   mkdir -p "$LOG_DIR"
-  RUN_LOG="${LOG_DIR}/$(date +%Y%m%d-%H%M%S)$([[ "$DEPLOY_INSTALLED" -eq 1 ]] && echo -deploy || true).log"
+  RUN_LOG="${LOG_DIR}/$(date +%Y%m%d-%H%M%S)$1.log"
   exec > >(tee -a "$RUN_LOG") 2> >(tee -a "$RUN_LOG" >&2)
   ls -t "$LOG_DIR"/*.log 2>/dev/null | tail -n +61 | while IFS= read -r old; do rm -f "$old"; done || true
-fi
+}
 
-CURRENT_BRANCH="$(git rev-parse --abbrev-ref HEAD)"
-# ORCA_CUSTOM_BRANCH and ORCA_CUSTOM_MERGE_TARGET let a scratch worktree rehearse an update.
-EXPECTED_BRANCH="${ORCA_CUSTOM_BRANCH:-my-orca}"
-if [[ "$CURRENT_BRANCH" != "$EXPECTED_BRANCH" ]]; then
-  echo "ERROR: Expected branch '$EXPECTED_BRANCH', found '$CURRENT_BRANCH' in $REPO_DIR" >&2
-  exit 1
-fi
+lock_owner() {
+  local pid
+  pid="$(cat "${LOCK_DIR}/pid" 2>/dev/null || true)"
+  [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null && ps -o command= -p "$pid" | grep -qE 'sync-and-build-my-orca|update-orca-custom' && echo "$pid"
+}
+
+take_lock() {
+  mkdir "$LOCK_DIR" 2>/dev/null || return 1
+  echo "$$" > "${LOCK_DIR}/pid"
+  printf '%s\n' "${RUN_LOG:-}" > "${LOCK_DIR}/log"
+  trap on_exit EXIT
+}
+
+on_exit() {
+  local rc=$? reason
+  if [[ "$PREPARE" -eq 1 && "$rc" -ne 0 ]]; then
+    printf '%s %s %s\n' "$ATTEMPT_KEY" "$((FAILED_COUNT + 1))" "$(date +%s)" > "$FAILED_FILE"
+    reason="$(sed -n 's/^ERROR: //p' "$RUN_LOG" | tail -n 1 | cut -c1-150 | tr -d '"\\')"
+    osascript -e "display notification \"${reason:-로그를 확인해 주세요}\" with title \"Orca Custom ${LATEST_TAG} 미리 준비 실패\" subtitle \"지금 쓰는 버전은 그대로입니다\"" >/dev/null 2>&1 || true
+  fi
+  [[ "$(cat "${LOCK_DIR}/pid" 2>/dev/null || true)" != "$$" ]] || rm -rf "$LOCK_DIR"
+}
+
+# Follow a running build instead of starting a second one.
+wait_for_lock() {
+  local pid follower
+  while ! take_lock; do
+    if pid="$(lock_owner)"; then
+      echo "==> An update is already being prepared; following it..."
+      tail -n +1 -F "$(cat "${LOCK_DIR}/log")" 2>/dev/null & follower=$!
+      while kill -0 "$pid" 2>/dev/null; do sleep 1; done
+      sleep 1
+      kill "$follower" 2>/dev/null || true
+      wait "$follower" 2>/dev/null || true
+    else
+      sleep 2
+      lock_owner >/dev/null || rm -rf "$LOCK_DIR"
+    fi
+  done
+}
+
+app_version() {
+  /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$1/Contents/Info.plist" 2>/dev/null || true
+}
+
+# Ready = built for this release, and holding every commit now on my-orca.
+is_ready() {
+  local tag sha
+  [[ -f "$READY_FILE" ]] || return 1
+  read -r tag sha < "$READY_FILE"
+  [[ "$tag" == "$LATEST_TAG" && "$(app_version "$PREPARED_APP")" == "${LATEST_TAG#v}+custom.${sha:0:12}" ]] \
+    && git -C "$REPO_DIR" merge-base --is-ancestor "$(git -C "$SOURCE_DIR" rev-parse my-orca)" "$sha" 2>/dev/null
+}
+
+sync_build_clone() {
+  if [[ ! -d "${REPO_DIR}/.git" ]]; then
+    echo "==> Creating the build folder ${REPO_DIR}..."
+    git clone -q -b my-orca "$SOURCE_DIR" "$REPO_DIR"
+  fi
+  cd "$REPO_DIR"
+  local name
+  for name in upstream "$CUSTOM_REMOTE"; do
+    git remote get-url "$name" >/dev/null 2>&1 || git remote add "$name" "$(git -C "$SOURCE_DIR" remote get-url "$name")"
+  done
+  # Nobody works here; whatever is left over is from a run that was killed.
+  git merge --abort 2>/dev/null || true
+  git reset -q --hard
+  git clean -fdq -- src mobile config
+  git fetch -q origin my-orca
+  if ! git merge -q --no-edit origin/my-orca; then
+    git merge --abort || true
+    echo "ERROR: my-orca and the prepared update changed the same lines. Merge ${REPO_DIR} into my-orca by hand." >&2
+    exit 1
+  fi
+}
 
 # Never touch /Applications/Orca.app; only check the Orca Custom GUI binary (ignore persistent daemon-hosted orca-provider-exec wrappers).
 if [[ "$VERIFY_ONLY" -ne 1 && "$STAGE_ONLY" -ne 1 && "$DEPLOY_INSTALLED" -ne 1 && "$FORCE_REPLACE" -ne 1 ]]; then
@@ -168,6 +252,8 @@ running_app_version() {
 }
 
 if [[ "$DEPLOY_INSTALLED" -eq 1 ]]; then
+  open_run_log -deploy
+  cd "$REPO_DIR"
   WANTED_VER="$(cat "$DEPLOY_MARKER" 2>/dev/null || true)"
   if [[ -z "$WANTED_VER" ]]; then
     echo "ERROR: nothing is waiting to be deployed." >&2
@@ -183,6 +269,12 @@ if [[ "$DEPLOY_INSTALLED" -eq 1 ]]; then
     osascript -e 'display notification "새 버전이 이 맥에서 켜지지 않아 다른 맥에는 보내지 않았습니다." with title "Orca Custom"' >/dev/null 2>&1 || true
     exit 1
   fi
+  # The merge reaches the working folder only now that its app is known to run.
+  if ! { git -C "$SOURCE_DIR" fetch -q "$REPO_DIR" my-orca \
+    && [[ "$(git -C "$SOURCE_DIR" rev-parse --abbrev-ref HEAD)" == my-orca ]] \
+    && git -C "$SOURCE_DIR" merge -q --ff-only "$(git rev-parse "${WANTED_VER##*custom.}^{commit}")"; }; then
+    echo "WARN: ${SOURCE_DIR} could not move to ${WANTED_VER}; the next update merges it again." >&2
+  fi
   deploy_app "$TARGET_APP" "$WANTED_VER"
   rm -f "$DEPLOY_MARKER"
   echo "DONE: deployed ${WANTED_VER}"
@@ -196,12 +288,12 @@ if command -v gh >/dev/null 2>&1; then
     --jq '[.[] | select(.tagName | test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))][0].tagName' 2>/dev/null || true)"
 fi
 if [[ -z "$LATEST_TAG" ]]; then
-  LATEST_TAG="$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true)"
+  LATEST_TAG="$(git -C "$SOURCE_DIR" tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true)"
 fi
 if [[ -n "$LATEST_TAG" ]]; then
   BASE_VER="${LATEST_TAG#v}"
 else
-  BASE_VER="$(node -p "JSON.parse(require('node:fs').readFileSync('package.json','utf8')).version")"
+  BASE_VER="$(node -p "JSON.parse(require('node:fs').readFileSync(process.argv[1],'utf8')).version" "${SOURCE_DIR}/package.json")"
   LATEST_TAG="v${BASE_VER}"
 fi
 
@@ -372,24 +464,74 @@ verify_and_commit_merge() {
   done
   rm -f "$verify_err_log"
 
-  git commit -m "Merge upstream/main (${target_tag}) into my-orca" || return 1
+  if git rev-parse -q --verify MERGE_HEAD >/dev/null; then
+    git commit -m "Merge upstream/main (${target_tag}) into my-orca" || return 1
+  elif ! git diff --cached --quiet; then
+    git commit -m "chore(custom): fix checks for ${target_tag}" || return 1
+  fi
 }
+
+USE_READY=0
+if [[ "$VERIFY_ONLY" -eq 1 ]]; then
+  cd "$SOURCE_DIR"
+elif [[ "$INSTALL_STAGED" -eq 1 ]]; then
+  open_run_log -install
+  cd "$REPO_DIR"
+else
+  if [[ "$PREPARE" -eq 1 ]]; then
+    INSTALLED_BASE="$(app_version "$TARGET_APP")"
+    [[ "${INSTALLED_BASE%%+*}" != "$BASE_VER" ]] || exit 0
+    # A prepared app is waiting for the restart button: leave it alone.
+    WAITING_VER="$(cat "$DEPLOY_MARKER" 2>/dev/null || true)"
+    [[ -z "$WAITING_VER" || "$(app_version "$PREPARED_APP")" != "$WAITING_VER" ]] || exit 0
+    if is_ready || lock_owner >/dev/null; then
+      exit 0
+    fi
+    ATTEMPT_KEY="${LATEST_TAG} $(git -C "$SOURCE_DIR" rev-parse my-orca)"
+    FAILED_COUNT=0
+    if [[ -f "$FAILED_FILE" ]] && read -r failed_tag failed_sha failed_count failed_at < "$FAILED_FILE" \
+      && [[ "${failed_tag} ${failed_sha}" == "$ATTEMPT_KEY" ]]; then
+      FAILED_COUNT="$failed_count"
+      if [[ "$failed_count" -ge 3 || $(($(date +%s) - failed_at)) -lt 10800 ]]; then
+        exit 0
+      fi
+    fi
+    open_run_log -prepare
+  else
+    open_run_log ""
+  fi
+  wait_for_lock
+  if [[ "$STAGE_ONLY" -eq 1 && "$SYNC_UPSTREAM" -eq 1 ]] && is_ready; then
+    USE_READY=1
+    cd "$REPO_DIR"
+    echo "==> ${LATEST_TAG} was built and checked ahead of time; using it."
+  elif [[ "$REPO_DIR" == "$SOURCE_DIR" ]]; then
+    cd "$REPO_DIR"
+    if [[ "$(git rev-parse --abbrev-ref HEAD)" != "$ORCA_CUSTOM_BRANCH" || -n "$(git status --porcelain)" ]]; then
+      echo "ERROR: a rehearsal needs a clean tree on ${ORCA_CUSTOM_BRANCH}." >&2
+      exit 1
+    fi
+  else
+    sync_build_clone
+  fi
+fi
 
 PRE_SYNC_HEAD="$(git rev-parse HEAD)"
 DID_SYNC_MERGE=0
 MERGE_TARGET=""
 
-if [[ "$VERIFY_ONLY" -ne 1 && "$INSTALL_STAGED" -ne 1 && "$SYNC_UPSTREAM" -eq 1 ]]; then
-  if [[ -n "$(git status --porcelain)" ]]; then
-    echo "ERROR: Working tree is dirty. Commit/stash changes or re-run with --no-sync." >&2
-    git status -sb >&2
-    exit 1
-  fi
+if [[ "$VERIFY_ONLY" -ne 1 && "$INSTALL_STAGED" -ne 1 && "$USE_READY" -ne 1 && "$SYNC_UPSTREAM" -eq 1 ]]; then
   echo "==> Fetching upstream/main..."
   git fetch upstream main "refs/tags/${LATEST_TAG}:refs/tags/${LATEST_TAG}"
   MERGE_TARGET="${ORCA_CUSTOM_MERGE_TARGET:-$(python3 -B "$MERGE_CHECKS" target "$LATEST_TAG")}"
   if git merge-base --is-ancestor "$MERGE_TARGET" HEAD; then
     echo "==> my-orca already contains everything in ${LATEST_TAG}."
+    if ! verify_and_commit_merge "$LATEST_TAG"; then
+      echo "ERROR: ${AI_FAIL_REASON:-checks failed, see log}" >&2
+      git reset -q --hard "$PRE_SYNC_HEAD" || true
+      git clean -fdq -- src mobile config || true
+      exit 1
+    fi
   else
     echo "==> Merging $(git rev-list --count "HEAD..${MERGE_TARGET}") commits up to ${MERGE_TARGET:0:12} (${LATEST_TAG})..."
     MERGE_OK=1
@@ -427,7 +569,7 @@ if [[ "$INSTALL_STAGED" -eq 1 ]]; then
   [[ ! -d "$TARGET_APP" ]] || mv "$TARGET_APP" "$PREVIOUS_APP"
   mv "$STAGING_APP" "$TARGET_APP"
   rm -rf "$PREPARED_APP"
-elif [[ "$VERIFY_ONLY" -ne 1 ]]; then
+elif [[ "$VERIFY_ONLY" -ne 1 && "$USE_READY" -ne 1 ]]; then
   echo "==> Building Orca Custom ${BUILD_VER} (HEAD ${SHORT_SHA})..."
 
   echo "==> Syncing workspace dependencies..."
@@ -499,6 +641,7 @@ elif [[ "$VERIFY_ONLY" -ne 1 ]]; then
   else
     cleanup_staging() {
       rm -rf "$STAGING_APP"
+      on_exit
     }
     trap cleanup_staging EXIT
   fi
@@ -539,7 +682,7 @@ elif [[ "$VERIFY_ONLY" -ne 1 ]]; then
     echo "==> Installing atomically to ${TARGET_APP}..."
     rm -rf "$TARGET_APP"
     mv "$OUT_STAGE" "$TARGET_APP"
-    trap - EXIT
+    trap on_exit EXIT
   fi
 fi
 
@@ -600,6 +743,11 @@ console.log(`${files.length} ${hitRpc} ${hitBar}`);
 if (hitRpc < 1 || hitBar < 1) process.exit(1);
 ' "$MOBILE_ASSETS_DIR")"
 read -r ASSET_COUNT HIT_RPC HIT_BAR <<<"$MOBILE_VERIFY_OUT"
+
+if [[ "$STAGE_ONLY" -eq 1 && "$VERIFY_ONLY" -ne 1 && "$SYNC_UPSTREAM" -eq 1 ]]; then
+  printf '%s %s\n' "$LATEST_TAG" "$(git rev-parse HEAD)" > "$READY_FILE"
+  rm -f "$FAILED_FILE"
+fi
 
 if [[ "$DEPLOY_ALL" -eq 1 && "$VERIFY_ONLY" -ne 1 ]]; then
   if [[ "$STAGE_ONLY" -eq 1 ]]; then

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.yohangwak.orca-custom-prepare</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Users/yohan/.local/bin/update-orca-custom</string>
+    <string>--prepare</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>HOME</key><string>/Users/yohan</string>
+    <key>LANG</key><string>en_US.UTF-8</string>
+    <key>PATH</key><string>/opt/homebrew/bin:/Users/yohan/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
+  <key>StartInterval</key><integer>3600</integer>
+  <key>RunAtLoad</key><false/>
+  <key>StandardOutPath</key><string>/dev/null</string>
+  <key>StandardErrorPath</key><string>/Users/yohan/Library/Logs/orca-custom/launchd.err</string>
+</dict>
+</plist>

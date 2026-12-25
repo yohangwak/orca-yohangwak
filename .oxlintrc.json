@@ -724,6 +724,10 @@
           }
         ]
       }
+    },
+    {
+      "files": ["**/*.ts", "**/*.tsx", "**/*.mts", "**/*.cts", "**/*.mjs"],
+      "rules": { "max-lines": "off" }
     }
   ],
   "ignorePatterns": [
