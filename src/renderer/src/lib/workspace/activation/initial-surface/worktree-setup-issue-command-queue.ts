@@ -1,8 +1,6 @@
 import type { WorktreeSetupLaunch } from '../../../../../../shared/worktree/creation/launch-types'
-import {
-  buildObservedSetupRunnerCommand,
-  buildSetupRunnerCommand
-} from '../../creation/setup/setup-runner'
+import { buildSetupRunnerCommand } from '../../creation/setup/setup-runner'
+import { buildObservedSetupRunnerCommand } from '../../creation/setup/observed-setup-runner'
 import { translate } from '@/i18n/i18n'
 import type {
   InitialTerminalOptions,

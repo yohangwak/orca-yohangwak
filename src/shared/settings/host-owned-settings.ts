@@ -2,7 +2,6 @@ import * as z from 'zod'
 import type { GlobalSettings } from './global-settings-types'
 import { lazyZodSchema } from '../schema/lazy-zod-schema'
 import { HOST_OWNED_INTEGRATIONS, type HostOwnedIntegration } from './host-owned-integrations'
-import { HOST_SETTINGS_WRITABLE_WHEN_REPORTED } from './host-owned-settings-writable'
 import { AUTOMATIC_ACCOUNT_SWITCH_PROVIDERS } from '../agent-accounts/automatic-switch-providers'
 import {
   finiteTimestamp,
@@ -254,6 +253,31 @@ export const PAIRED_DESKTOP_ONLY_HOST_SETTING_KEYS: readonly HostOwnedSettingKey
   // Lets an agent allow a worker's permission prompt, so no agent, CLI, phone or browser may turn it on.
   'orchestrationCoordinatorApprovalsEnabled'
 ]
+
+// COMPAT(host-setting-writes): hosts older than `hostSettingWrites` accept exactly the keys they report from this set.
+const HOST_SETTINGS_WRITABLE_WHEN_REPORTED: ReadonlySet<string> = new Set<HostOwnedSettingKey>([
+  'branchPrefix',
+  'branchPrefixCustom',
+  'nestWorkspaces',
+  'refreshLocalBaseRefOnWorktreeCreate',
+  'localBaseRefSuggestionDismissed',
+  'codexShareHistoryAcrossAccounts',
+  'deleteChatHistoryWithWorkspace',
+  'deleteOrcaChatsWithWorkspace',
+  'deleteAgentTranscriptsWithWorkspace',
+  'nativeChatAutoContinueAfterUsageLimit',
+  'nativeChatIdleStopMinutes',
+  'nativeChatInheritShellEnvironment',
+  'nativeChatShellEnvironmentVariables',
+  'agentDefaultSurface',
+  'terminalThemeDark',
+  'terminalThemeLight',
+  'terminalUseSeparateLightTheme',
+  'antigravityGoogleSignIn',
+  'antigravityServerAutoUpdateEnabled',
+  'providerAccountOrder',
+  'nativeChatAutoName'
+])
 
 /** `host` for every setting declared above. Host settings still on their own transports (agent launch,
  *  notifications, workspace cleanup) are not declared yet, so only label a row whose setting you checked. */

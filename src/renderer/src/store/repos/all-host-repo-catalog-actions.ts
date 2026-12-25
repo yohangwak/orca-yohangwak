@@ -1,16 +1,5 @@
 import type { AppStoreGet, AppStoreSet } from '../types'
 import type { Repo } from '../../../../shared/repository/repo-types'
-import {
-  canonicalProjectOrdersEqual,
-  normalizeCanonicalProjectOrder
-} from '../../../../shared/project-order-file/canonical-project-order'
-import { isWebClientLocation } from '@/app-shell/platform/web-client-location'
-import {
-  applyRepoOrderPreservingCurrentRef,
-  applyServerBaseOrderForHost,
-  captureBaseRepoOrderIdentities,
-  restoreBaseRepoOrder
-} from './repo-base-order'
 import { retainValidFilterRepoIds } from './repo-filter-selection'
 import { readRuntimeWorktreeVisibilitySnapshot } from '../slices/settings/worktree-visibility-owner-settings'
 import { getRepoHostIdentity } from '../../../../shared/repository/repo-host-identity'
@@ -50,6 +39,7 @@ import {
   withWslMovedRepoIds,
   withWslMovedSetupScriptDismissals
 } from './wsl-moved-repo-ui-retention'
+import { orderFetchedCatalogRepos, restoreBaseRepoOrder } from './repo-base-order'
 
 export function createAllHostRepoCatalogActions(
   set: AppStoreSet,
@@ -87,26 +77,11 @@ export function createAllHostRepoCatalogActions(
           const previousBaseRepos = restoreBaseRepoOrder(s.repos, s.baseRepoOrderIdentities)
           const result = mergeFetchedRepoCatalog(catalog, previousBaseRepos)
           const reconciliation = reconcileSupersededSshRepos(result.repos, s)
-          const web = isWebClientLocation()
-          const webCanonical =
-            web && catalog.canonicalProjectOrder !== undefined
-              ? normalizeCanonicalProjectOrder(catalog.canonicalProjectOrder)
-              : null
-          const effectiveCanonical = webCanonical ?? s.canonicalProjectOrder
-          const serverBaseHostId =
-            web && catalog.repos.length > 0
-              ? getRepoExecutionHostId(catalog.repos[0]!)
-              : result.hostId
-          const baseRepos =
-            web && effectiveCanonical.length === 0
-              ? applyServerBaseOrderForHost(reconciliation.repos, catalog.repos, serverBaseHostId)
-              : reconciliation.repos
-          const nextBaseOrderIdentities = captureBaseRepoOrderIdentities(baseRepos)
-          const finalizedRepos = applyRepoOrderPreservingCurrentRef(
-            baseRepos,
-            s.repos,
-            s.manualRepoOrder,
-            effectiveCanonical
+          const { repos: finalizedRepos, orderState } = orderFetchedCatalogRepos(
+            reconciliation.repos,
+            catalog,
+            result.hostId,
+            s
           )
           const mergedProjectCompatibility = mergeFetchedHostProjectCatalog({
             previous: {
@@ -131,14 +106,7 @@ export function createAllHostRepoCatalogActions(
           )
           return {
             repos: finalizedRepos,
-            baseRepoOrderIdentities: nextBaseOrderIdentities,
-            ...(webCanonical !== null &&
-            !canonicalProjectOrdersEqual(s.canonicalProjectOrder, webCanonical)
-              ? {
-                  canonicalProjectOrder: webCanonical,
-                  canonicalProjectOrderActive: webCanonical.length > 0
-                }
-              : {}),
+            ...orderState,
             ...(repoCatalogByHost === s.repoCatalogByHost ? {} : { repoCatalogByHost }),
             pendingSshRepoReadoptions: reconciliation.pendingReadoptions,
             ...reconcileFetchedCatalogWorktreeState(

@@ -5,6 +5,12 @@ import type {
 import type { StoreRuntimeState } from '../persistence/loading-store/store-runtime-state'
 import type { WriteSchedulingOperations } from '../persistence/loading-store/profile-writing/write-scheduling'
 import { scheduleSave } from '../persistence/loading-store/profile-writing/write-scheduling'
+import {
+  notifySnapshotChange,
+  subscribeSnapshotChange,
+  type RemoteLayoutSnapshotChangeHolder,
+  type RemoteLayoutSnapshotChangeListener
+} from './remote-layout-snapshot-change-listeners'
 
 const REMOTE_LAYOUT_SAVE_COALESCE_MS = 10_000
 
@@ -23,27 +29,7 @@ type RemoteLayoutSnapshotPersistenceContext = {
   runtime: RemoteLayoutSnapshotRuntime
   scheduling: WriteSchedulingOperations
   coalesceTimer: ReturnType<typeof setTimeout> | undefined
-  changeListeners: Set<RemoteLayoutSnapshotChangeListener>
-}
-
-/** `worktreeId` is null when a whole environment's census replaced its entry. */
-export type RemoteLayoutSnapshotChangeListener = (
-  environmentId: string,
-  worktreeId: string | null
-) => void
-
-function notifyChange(
-  context: RemoteLayoutSnapshotPersistenceContext,
-  environmentId: string,
-  worktreeId: string | null
-): void {
-  for (const listener of context.changeListeners) {
-    try {
-      listener(environmentId, worktreeId)
-    } catch {
-      // One observer's failure must not stop the others or the recorder.
-    }
-  }
+  changeListeners?: RemoteLayoutSnapshotChangeHolder['changeListeners']
 }
 
 function writeSnapshotEntry<T>(entries: Record<string, T>, id: string, value: T): void {
@@ -125,21 +111,12 @@ export class RemoteLayoutSnapshotPersistence {
   readonly [remoteLayoutSnapshotPersistenceContext]: RemoteLayoutSnapshotPersistenceContext
 
   constructor(runtime: RemoteLayoutSnapshotRuntime, scheduling: WriteSchedulingOperations) {
-    this[remoteLayoutSnapshotPersistenceContext] = {
-      runtime,
-      scheduling,
-      coalesceTimer: undefined,
-      changeListeners: new Set()
-    }
+    this[remoteLayoutSnapshotPersistenceContext] = { runtime, scheduling, coalesceTimer: undefined }
   }
 
   /** Fires on every in-memory change, including title-only ones that wait for a later save. */
   onRemoteLayoutSnapshotChanged(listener: RemoteLayoutSnapshotChangeListener): () => void {
-    const { changeListeners } = this[remoteLayoutSnapshotPersistenceContext]
-    changeListeners.add(listener)
-    return () => {
-      changeListeners.delete(listener)
-    }
+    return subscribeSnapshotChange(this[remoteLayoutSnapshotPersistenceContext], listener)
   }
 
   /** Recorder-only lookup; snapshot values are replaced, never mutated. */
@@ -193,7 +170,7 @@ export class RemoteLayoutSnapshotPersistence {
       }
       context.runtime.state.remoteLayoutSnapshots = cloneSnapshotRecord(snapshots, environmentId)
       saveRemoteLayoutSnapshots(context, save, true)
-      notifyChange(context, environmentId, null)
+      notifySnapshotChange(context, environmentId, null)
       return
     }
     if (hasExisting && JSON.stringify(snapshots![environmentId]) === JSON.stringify(snapshot)) {
@@ -203,7 +180,7 @@ export class RemoteLayoutSnapshotPersistence {
     writeSnapshotEntry(nextSnapshots, environmentId, snapshot)
     context.runtime.state.remoteLayoutSnapshots = nextSnapshots
     saveRemoteLayoutSnapshots(context, save)
-    notifyChange(context, environmentId, null)
+    notifySnapshotChange(context, environmentId, null)
   }
 
   setRemoteLayoutSnapshotWorkspace(
@@ -237,6 +214,6 @@ export class RemoteLayoutSnapshotPersistence {
     writeSnapshotEntry(nextSnapshots, environmentId, { workspaces: nextWorkspaces })
     context.runtime.state.remoteLayoutSnapshots = nextSnapshots
     saveRemoteLayoutSnapshots(context, save)
-    notifyChange(context, environmentId, worktreeId)
+    notifySnapshotChange(context, environmentId, worktreeId)
   }
 }

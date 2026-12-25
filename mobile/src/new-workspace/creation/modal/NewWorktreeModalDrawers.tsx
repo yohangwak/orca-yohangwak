@@ -1,4 +1,3 @@
-import { useMemo } from 'react'
 import { View } from 'react-native'
 import { getRepoExecutionHostId } from '../../../../../src/shared/execution-host/execution-host'
 import { useMobileTranslation } from '../../../i18n/use-mobile-translation'
@@ -11,11 +10,11 @@ import type { NewWorktreeAgentOption } from '../runtime/new-worktree-agent-selec
 import type { WorkspaceAgentPicker } from '../runtime/use-new-workspace-agent-selection'
 import { newWorktreeFormStylesSheet } from '../forms/new-worktree-form-styles'
 import type { MobileWorkspaceRepo } from '../forms/new-worktree-modal-types'
-import {
-  buildNewWorkspaceProjectSections,
-  type NewWorkspaceProjectOption,
-  type NewWorkspaceRunTargetOption
+import type {
+  NewWorkspaceProjectOption,
+  NewWorkspaceRunTargetOption
 } from '../../source-selection/presentation/new-workspace-project-targets'
+import { useNewWorkspaceProjectSections } from './use-new-workspace-project-picker'
 import { getMobileWorkspaceRepoBadgeColor } from '../forms/new-worktree-modal-types'
 import { PickerListDrawer } from '../../../components/sheets/PickerListDrawer'
 import {
@@ -69,23 +68,11 @@ export function NewWorktreeModalDrawers(props: {
   const styles = useThemedStyles(newWorktreeFormStylesSheet)
   const t = useMobileTranslation()
   const colors = useMobileColors()
-  const projectListItems = useMemo(
-    () => [...props.projectPickerItems, ...props.groupPickerItems],
-    [props.groupPickerItems, props.projectPickerItems]
-  )
-  const projectSections = useMemo(
-    () =>
-      buildNewWorkspaceProjectSections({
-        projectItems: props.projectPickerItems,
-        groupItems: props.groupPickerItems,
-        recentProjectIds: props.recentProjectIds,
-        labels: {
-          recent: t('components.newWorktreeModalDrawers.recentProjects', 'Recent'),
-          projects: t('components.newWorktreeModalDrawers.allProjects', 'Projects'),
-          folders: t('components.newWorktreeModalDrawers.folderProjects', 'Folders')
-        }
-      }),
-    [props.groupPickerItems, props.projectPickerItems, props.recentProjectIds, t]
+  const projectList = useNewWorkspaceProjectSections(
+    props.projectPickerItems,
+    props.groupPickerItems,
+    props.recentProjectIds,
+    t
   )
   return (
     <>
@@ -111,8 +98,8 @@ export function NewWorktreeModalDrawers(props: {
       <PickerListDrawer
         visible={props.visible && props.drawerView === 'project'}
         title={t('components.newWorktreeModalDrawers.project', 'Project')}
-        items={projectListItems}
-        sections={projectSections}
+        items={projectList.items}
+        sections={projectList.sections}
         searchPlaceholder={t(
           'components.newWorktreeModalDrawers.searchProjects',
           'Search projects'

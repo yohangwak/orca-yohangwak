@@ -10,7 +10,8 @@ import { PluginPanelBridge } from '../panels/plugin-panel-bridge'
 import { executePluginHostCall } from '../workers/host-api/plugin-host-methods'
 import type { PluginHostServices } from '../workers/host-api/plugin-host-method-bindings'
 import type { PluginRuntimeDelegate } from '../workers/host-api/plugin-host-service-bindings'
-import { watchPluginWorkspaceContext, type PluginIdentityChange } from './plugin-workspace-watch'
+import { watchPluginWorkspaceContext } from './plugin-runtime-binding'
+import type { PluginIdentityChange } from './plugin-workspace-watch'
 
 // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: a test double standing in for a large host type; it carries only the fields the code under test reads.
 const fake = <T>(partial: unknown): T => partial as T

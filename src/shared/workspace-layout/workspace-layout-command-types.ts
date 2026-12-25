@@ -3,6 +3,7 @@ import type { RuntimeSessionTabCloseReason } from '../remote-runtime/session-gra
 // Pure commands change layout only; runtime owns catalog/path/host-support/liveness refusals requiring external facts.
 
 import type { DrawnTabPlacement } from './workspace-layout-tab-placement'
+import type { LayoutClientVisibility } from './client-views/workspace-layout-client-visibility'
 import type { LiveTerminalAdoption } from './commands/workspace-layout-terminal-adoption'
 import type { SleepingAgentSessionRecord } from '../agent-session/lifecycle/agent-session-resume'
 import type { AgentType } from '../agent-status/contracts/agent-status-types'
@@ -15,6 +16,7 @@ import type {
 } from './terminal-tab-types'
 import type { PaneSide } from './terminal-topology/terminal-pane-tree'
 import type { SplitRatioIntent } from './tab-groups/split-ratio-intents'
+import type * as Pane from './commands/workspace-layout-pane-outcomes'
 export type { LayoutEffects, LayoutStoppedPty } from './commands/workspace-layout-pane-outcomes'
 import type { LayoutEditorView } from './editor-tabs/layout-editor-view'
 import type * as LayoutModel from './workspace-layout-model'
@@ -370,9 +372,38 @@ export type LayoutApplyReply = (
     }
 ) & { frameSeq?: number }
 
-export {
-  MAX_CLOSED_PAGE_URL_LENGTH,
-  type DroppedLeafReason,
-  type LayoutApplyResult,
-  type LayoutContext
-} from './workspace-layout-context-types'
+export type LayoutContext = Pane.PaneStartGuard & {
+  visibility?: LayoutClientVisibility
+  mintId: () => string
+  /** Pane ids must be UUIDs (pane keys and PTY env carry them). */
+  mintLeafId: () => string
+  now: () => number
+  /** True while a start of this pane is in flight; such a pane is not started again. */
+  isStarting?: (leafId: string) => boolean
+  /** Why panes this commit drops are closed: only a live edit's drops run the dropped-leaf step.
+   *  Absent (load, restore, peer merge, moves) records nothing. */
+  droppedLeafReason?: DroppedLeafReason
+  /** Missing callback means live; dead/start-status bindings instead identify what a pane restores from. */
+  isBindingLive?: (paneKey: string, ptyId: string) => boolean
+  /** Whether the live bound terminal is an empty shell a hibernated agent left: startPane replaces it. */
+  retiresBinding?: (paneKey: string, ptyId: string) => boolean
+  /** The pane's start ran its course on this terminal (it ended on its own): only restartPane or a resume record runs it again. */
+  isStartConsumed?: (paneKey: string, ptyId: string | undefined) => boolean
+  /** The chat that leads its group in a workspace (a bot's Home); a pin change keeps it first. */
+  leadChatOf?: (workspace: string) => string | null
+}
+
+export type DroppedLeafReason = 'live-edit'
+
+export type LayoutApplyResult<Model> =
+  | {
+      ok: true
+      model: Model
+      result: LayoutCommandResult
+      effects: Pane.LayoutEffects
+      /** Leaf id → its new last outcome; null clears it. */
+      outcomes?: Pane.PaneOutcomeChanges
+    }
+  | { ok: false; code: LayoutRefusalCode }
+
+export const MAX_CLOSED_PAGE_URL_LENGTH = 8192

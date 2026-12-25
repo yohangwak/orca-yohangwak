@@ -1,15 +1,16 @@
 import { useEffect, useEffectEvent, useMemo, useRef, useState, type RefObject } from 'react'
-import { Check, Copy, Quote } from 'lucide-react'
+import { Quote } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
 import { addViewportSizeChangeListener } from '@/lib/window-activity/viewport-size-change-listener'
 import { useTranslate } from '@/i18n/use-translate'
 import { isSelectionChangeFromCopyClamp } from '../../../../../shared/native-chat/input/quotes/native-chat-quote-selection'
 import { isSameSelection, readSelectionEnds } from './selection-ends'
+import { SelectionCopyButton } from './SelectionCopyButton'
+import { useSelectionCopy } from './use-selection-copy'
 
 // Why: shown at once, a double-click's action would sit under the pointer and take the third click.
 const DOUBLE_CLICK_SETTLE_MS = 500
-const COPIED_FEEDBACK_MS = 1500
 
 type QuoteRequest = {
   text: string
@@ -42,19 +43,12 @@ export function SelectionAddToChatPopover({
   const t = useTranslate()
   const [request, setRequest] = useState<QuoteRequest | null>(null)
   const contentRef = useRef<HTMLDivElement>(null)
-  const copiedTimerRef = useRef<number>(undefined)
   const virtualRef = useMemo(() => ({ current: request?.anchor ?? null }), [request?.anchor])
   // Why: inline callbacks must not re-install the document listeners every render.
   const readLatestQuotable = useEffectEvent(readQuotable)
   const settleSelection = useEffectEvent((root: HTMLElement) => onSelectionSettled?.(root))
 
-  // Why: a Copy write resolves after later renders; it must see the offer showing now.
-  const currentRequestRef = useRef<QuoteRequest | null>(null)
-  useEffect(() => {
-    currentRequestRef.current = request
-  }, [request])
-
-  useEffect(() => () => window.clearTimeout(copiedTimerRef.current), [])
+  const copySelection = useSelectionCopy(rootRef, request, setRequest)
 
   useEffect(() => {
     const root = rootRef.current
@@ -193,44 +187,10 @@ export function SelectionAddToChatPopover({
               {t('components.native-chat.addSelectionToChat', 'Add to chat')}
             </Button>
             {readCopyText && (
-              <Button
-                variant="ghost"
-                size="xs"
-                onClick={async () => {
-                  const root = rootRef.current
-                  const text = (root && readCopyText(root)) || request.text
-                  // Why: the write is async; a newer offer (another anchor) must not be touched.
-                  const stillOffered = (current: QuoteRequest | null): current is QuoteRequest =>
-                    current?.anchor === request.anchor
-                  let failed = false
-                  try {
-                    await window.api.ui.writeClipboardText(text)
-                  } catch {
-                    failed = true
-                  }
-                  // A newer offer owns the popover and its close timer now.
-                  if (!stillOffered(currentRequestRef.current)) {
-                    return
-                  }
-                  if (failed) {
-                    setRequest((current) => (stillOffered(current) ? null : current))
-                    return
-                  }
-                  setRequest((current) =>
-                    stillOffered(current) ? { ...current, copied: true } : current
-                  )
-                  window.clearTimeout(copiedTimerRef.current)
-                  copiedTimerRef.current = window.setTimeout(
-                    () => setRequest((current) => (stillOffered(current) ? null : current)),
-                    COPIED_FEEDBACK_MS
-                  )
-                }}
-              >
-                {request.copied ? <Check className="text-status-success" /> : <Copy />}
-                {request.copied
-                  ? t('components.native-chat.copyMessage.copied', 'Copied')
-                  : t('auto.components.nativeChat.contextMenu.copy', 'Copy')}
-              </Button>
+              <SelectionCopyButton
+                copied={request.copied}
+                onCopy={() => copySelection(request, readCopyText)}
+              />
             )}
           </div>
         </PopoverContent>

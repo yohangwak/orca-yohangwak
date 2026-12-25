@@ -29,6 +29,7 @@ import { mergeFetchedReposForHost } from './repo-catalog-identity'
 import { dropWorktreeRowsOfDroppedRepos } from './dropped-repo-worktree-rows'
 import { getRepoHostIdentity } from '../../../../shared/repository/repo-host-identity'
 import { withoutPendingRuntimeRepoRemovals } from './pending-runtime-repo-removals'
+import { listedCanonicalOrder } from './repo-base-order'
 
 export type FetchedRepoCatalog = DeferredCatalogIcons & {
   repos: readonly Repo[]
@@ -50,31 +51,19 @@ export async function fetchRepoCatalogForTarget(
   const sourceWrites = sourceOwner?.catalogSnapshot()
   const repoList =
     target.kind === 'local'
-      ? {
-          repos: await window.api.repos.list(),
-          deferredIcons: undefined,
-          canonicalProjectOrder: undefined
-        }
-      : callRuntimeRpc<{ repos: Repo[]; canonicalProjectOrder?: string[] } & DeferredCatalogIcons>(
-          target,
-          'repo.list',
-          params,
-          {
-            ...CATALOG_READ_TIMEOUTS,
-            reuseRecentCompatibilityFailure: true
-          }
-        )
+      ? { repos: await window.api.repos.list(), deferredIcons: undefined }
+      : callRuntimeRpc<{ repos: Repo[] } & DeferredCatalogIcons>(target, 'repo.list', params, {
+          ...CATALOG_READ_TIMEOUTS,
+          reuseRecentCompatibilityFailure: true
+        })
   const [listing, projects] = await Promise.all([
     repoList,
     fetchProjectHostSetupCompatibility(target, params)
   ])
   const repos = listing.repos.map((row) => adoptFromEndpoint(target, { kind: 'repo', row }))
-  const canonicalProjectOrder = Array.isArray(listing.canonicalProjectOrder)
-    ? listing.canonicalProjectOrder
-    : undefined
   return {
     repos,
-    ...(canonicalProjectOrder !== undefined ? { canonicalProjectOrder } : {}),
+    ...listedCanonicalOrder(listing),
     deferredIcons: listing.deferredIcons,
     projectHostSetupCompatibility: projects ?? projectHostSetupProjectionFromRepos(repos),
     hostId: getRuntimeTargetHostId(target),

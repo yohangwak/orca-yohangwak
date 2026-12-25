@@ -58,23 +58,22 @@ export abstract class OrcaRuntimeWithCloseMobileSessionTab extends OrcaRuntimeWi
     }
     this.pairedRendererTerminals.restoreLive(worktreeId)
     const snapshot = this.mobileSessionTabsByWorktree.get(worktreeId)
-    const refuseAndRepublish = (
-      code: Parameters<typeof refusedMobileSessionTabClose>[0],
-      snapshotRepublished = true
-    ): MobileSessionTabCloseOutcome => {
-      this.republishMobileSessionTabsSnapshot(worktreeId)
-      return refusedMobileSessionTabClose(code, { snapshotRepublished })
-    }
     if (options.reason !== undefined && options.reason !== 'user' && observedPtyIds === null) {
       // Keep-on-unknown must restore the mirror the caller already pruned.
-      return refuseAndRepublish('unknown-liveness', Boolean(snapshot))
+      this.republishMobileSessionTabsSnapshot(worktreeId)
+      return refusedMobileSessionTabClose('unknown-liveness', {
+        snapshotRepublished: Boolean(snapshot)
+      })
     }
     if (
       // COMPAT(session-tabs-clients): session.tabs clients' publication fence on closes; remove once no supported client (phone or older desktop) speaks session.tabs.
       options.expectedPublicationEpoch !== undefined &&
       snapshot?.publicationEpoch !== options.expectedPublicationEpoch
     ) {
-      return refuseAndRepublish('stale-publication', Boolean(snapshot))
+      this.republishMobileSessionTabsSnapshot(worktreeId)
+      return refusedMobileSessionTabClose('stale-publication', {
+        snapshotRepublished: Boolean(snapshot)
+      })
     }
     const ptyCloseAuthority = options.expectedPtyCloseAuthority
       ? this.resolvePtyTabCloseSurfaceAuthority(options.expectedPtyCloseAuthority)
@@ -121,7 +120,10 @@ export abstract class OrcaRuntimeWithCloseMobileSessionTab extends OrcaRuntimeWi
               options.expectedTerminalHandle
         )
       if (!terminalIncarnationMatches) {
-        return refuseAndRepublish('stale-terminal')
+        this.republishMobileSessionTabsSnapshot(worktreeId)
+        return refusedMobileSessionTabClose('stale-terminal', {
+          snapshotRepublished: true
+        })
       }
     }
     let closedTabIds = [tab.id]
@@ -210,7 +212,8 @@ export abstract class OrcaRuntimeWithCloseMobileSessionTab extends OrcaRuntimeWi
         const remainingSnapshot = this.mobileSessionTabsByWorktree.get(worktreeId)
         const retirement = acknowledgeRetirement()
         if (!retirement.matches) {
-          return refuseAndRepublish('stale-terminal')
+          this.republishMobileSessionTabsSnapshot(worktreeId)
+          return refusedMobileSessionTabClose('stale-terminal', { snapshotRepublished: true })
         }
         const remainingTab = remainingSnapshot?.tabs.find(
           (candidate): candidate is RuntimeMobileSessionTerminalTab =>
@@ -241,7 +244,8 @@ export abstract class OrcaRuntimeWithCloseMobileSessionTab extends OrcaRuntimeWi
           )
         }
         if (!acknowledgeRetirement().matches) {
-          return refuseAndRepublish('stale-terminal')
+          this.republishMobileSessionTabsSnapshot(worktreeId)
+          return refusedMobileSessionTabClose('stale-terminal', { snapshotRepublished: true })
         }
         this.sessionPtyOwnership.releaseTab(worktreeId, snapshot, tab.parentTabId)
         return finishCommittedClose()

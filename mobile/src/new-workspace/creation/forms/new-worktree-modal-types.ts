@@ -3,7 +3,7 @@ import type { CreatedWorkspaceWarning } from '../../../host-new-worktree-session
 import type { Repo as SharedRepo } from '../../../../../src/shared/repository/repo-types'
 import type { RpcClient } from '../../../transport/rpc/rpc-client-contract'
 import { resolveRepoBadgeColor } from '../../../../../src/shared/repository/appearance/repo-badge-color'
-import type { NewWorkspaceProjectActivity } from '../../source-selection/presentation/new-workspace-project-targets'
+import type { NewWorkspaceProjectActivity } from '../../source-selection/presentation/new-workspace-project-recency'
 
 export type MobileWorkspaceRepo = Pick<SharedRepo, 'id' | 'displayName' | 'path'> &
   Partial<

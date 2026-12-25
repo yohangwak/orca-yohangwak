@@ -8,9 +8,11 @@ import {
 } from '../../../../shared/plugins/workers/plugin-host-api'
 import {
   projectPluginWorkspaceAgents,
+  pluginFrameWorkspaceContext,
   type PluginAgentStatusRow,
   type PluginWorkspaceTerminal
 } from './plugin-workspace-projection'
+import { projectPluginFocusedWorkspaceContext } from './plugin-focused-workspace-context'
 import type { PluginActiveAgentResolution } from './plugin-active-agent-projection'
 import type { ExecutionHostId } from '../../../../shared/execution-host/execution-host'
 import type { PluginTabRow } from './plugin-workspace-tabs'
@@ -170,6 +172,23 @@ const HANDLERS: Record<PluginHostMethodName, BoundPluginHostMethod> = {
     }
     return services.editorTypography.read()
   }),
+  'workspace.readContext': bind(
+    api['workspace.readContext'],
+    async (_params, { services, surface, grantedCapabilities }) => {
+      const context = await services.resolveActiveWorktreeContext()
+      // A remote host may be unreachable; its workspace context still exists, so omit only its terminals.
+      const terminals = context
+        ? await services.listWorktreeTerminals(context.worktreeId).catch(() => [])
+        : []
+      const projected = projectPluginFocusedWorkspaceContext(
+        services,
+        context,
+        terminals,
+        grantedCapabilities
+      )
+      return surface === 'worker' ? projected : pluginFrameWorkspaceContext(projected)
+    }
+  ),
   'agents.list': bind(api['agents.list'], async (params, { services, scope }) => {
     const worktreeId = params?.workspaceId
       ? worktreeShowAnswer.parse(

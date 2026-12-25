@@ -1,10 +1,4 @@
-import { defineMethod, notShared } from '../../core'
-import { recordCanonicalOrderIfApplied } from '../../../../project-order-file/active-canonical-project-order'
-import {
-  RepoIssueCommandWrite,
-  RepoReorder
-} from '../../../../../shared/rpc-contract/projects/repo-params'
-import { RepoIssueCommandRead } from '../../../../../shared/rpc-contract/github/github-repo-target-params'
+import { defineMethod } from '../../core'
 import { ownerOnly } from '../bots-caller-gates'
 import { refuseWindowsDriveGitMembers } from '../../../repositories/windows-drive-folder-exemption'
 import { projectRepoResultVisibilityForClient } from '../../workspace-client-views/repo-visibility-projection'
@@ -193,31 +187,5 @@ export const PROJECT_RUNTIME_METHODS = [
         fresh: params.fresh
       })
     }
-  }),
-  defineMethod({
-    name: 'repo.reorder',
-    ...notShared('workspace'),
-    params: RepoReorder,
-    handler: (params, { runtime }) =>
-      recordCanonicalOrderIfApplied(
-        runtime.reorderRepos(params.orderedIds),
-        params.canonicalOrderedKeys
-      )
-  }),
-  defineMethod({
-    name: 'repo.issueCommandRead',
-    ...notShared('workspace'),
-    params: RepoIssueCommandRead,
-    handler: async (params, { runtime }) =>
-      runtime.readRepoIssueCommand(params.repo, { wakeWslDistro: params.wakeWslDistro })
-  }),
-  defineMethod({
-    name: 'repo.issueCommandWrite',
-    ...notShared('workspace'),
-    params: RepoIssueCommandWrite,
-    handler: async (params, { runtime }) =>
-      runtime.writeRepoIssueCommand(params.repo, params.content, {
-        wakeWslDistro: params.wakeWslDistro
-      })
   })
 ]

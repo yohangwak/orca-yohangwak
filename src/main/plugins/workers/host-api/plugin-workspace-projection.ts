@@ -20,8 +20,7 @@ import {
   PLUGIN_HOST_ID_MAX_LENGTH,
   pluginWorkspaceId
 } from '../../../../shared/plugins/workers/plugin-host-api-workspace-methods'
-import type { PluginActiveAgent } from './plugin-active-agent-projection'
-import { pluginActiveAgentSchema } from '../../../../shared/plugins/workers/plugin-host-api-workspace-context'
+import { validActiveAgent, type PluginActiveAgent } from './plugin-active-agent-projection'
 import { parseWorkspaceKey } from '../../../../shared/workspace/identity/workspace-scope'
 import type { AgentStatusState } from '../../../../shared/agent-status/contracts/agent-status-types'
 import { projectPluginWorkspaceTabs, type PluginTabRow } from './plugin-workspace-tabs'
@@ -154,14 +153,6 @@ export function projectPluginWorkspaceContext(
     ...validActiveAgent(activeAgent),
     ...(tabRows ? { tabs: projectPluginWorkspaceTabs(tabRows, listed) } : {})
   }
-}
-
-/** `activeAgent` only when it fits its schema: a malformed optional field never costs the context. */
-function validActiveAgent(activeAgent: PluginActiveAgent | null | undefined): {
-  activeAgent?: PluginActiveAgent | null
-} {
-  const parsed = pluginActiveAgentSchema.nullable().safeParse(activeAgent)
-  return activeAgent !== undefined && parsed.success ? { activeAgent: parsed.data } : {}
 }
 
 /** The terminal an agent's pane is: by the handle its status names, else by the pane it shows,

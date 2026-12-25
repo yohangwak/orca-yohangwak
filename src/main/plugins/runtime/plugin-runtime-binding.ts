@@ -1,6 +1,8 @@
 import type { PluginEventName } from '../../../shared/plugins/contributions/plugin-event-contribution'
 import { toWireWorkspaceId } from '../../runtime/session-tabs/person/person-workspace-target'
+import type { AgentStatusOrchestrationContext } from '../../../shared/agent-status/contracts/agent-status-types'
 import type { NotificationSettings } from '../../../shared/notifications/notification-settings-types'
+import { savedWorkspaceCatalog } from '../../persistence/profile-save-domains'
 import type { PluginAgentStatusChangedPayload } from '../../../shared/plugins/events/plugin-events'
 import { PLUGIN_WORKSPACE_TERMINAL_LIMIT } from '../../../shared/plugins/workers/plugin-host-api-workspace-context'
 import type { PluginRuntimeDelegate } from '../workers/host-api/plugin-host-service-bindings'
@@ -13,27 +15,35 @@ import { mcpHostListFolder } from '../../mcp-servers/mcp-host-list-folder'
 import { sharedMcpProcesses } from '../../mcp-servers/shared-process/shared-mcp-processes'
 import { installPluginResidentWorkerWarmer } from '../workers/worker-admission/plugin-resident-worker'
 import type { OrcaRuntimeService } from '../../runtime/orca-runtime'
-import { pluginAgentTaskTitles, type PluginAgentTask } from './plugin-agent-task-titles'
 import { pluginRuntimeRpc } from './plugin-runtime-rpc'
+import {
+  pluginActiveAgentResolver,
+  pluginWorkspaceTabsDelegate,
+  type PluginTabsRuntimeSource
+} from './plugin-runtime-focus-delegate'
+import type { PluginActiveAgentSources } from './plugin-active-agent'
+import {
+  readPluginWorkspaceFocus,
+  watchedPluginFocus,
+  watchPluginFocusSources,
+  type PluginIdentityTrigger,
+  type WatchedFocus
+} from './plugin-workspace-watch'
+import type { PluginActiveAgentTarget } from '../workers/host-api/plugin-active-agent-projection'
+import type { ExecutionHostId } from '../../../shared/execution-host/execution-host'
 import type { DispatcherOptions } from '../../runtime/rpc/dispatcher'
 import { DEFAULT_RPC_DISPATCH_CONFIG } from '../../runtime/rpc/methods/eager-rpc-method-registry'
 import type { PluginRuntimeRpc } from '../workers/host-api/plugin-host-runtime-call'
-import { resolvePluginActiveAgent, type PluginActiveAgentSources } from './plugin-active-agent'
-import { focusedTabOfLiveRow } from './plugin-focused-tab'
-import { localPluginChatSources } from './plugin-active-agent-chat'
 import {
   pluginWorkspaceTerminal,
+  projectPluginWorkspaceContext,
   terminalForPane,
   type PluginAgentStatusRow,
+  type PluginWorkspaceContext,
   type PluginWorkspaceTerminal
 } from '../workers/host-api/plugin-workspace-projection'
-import {
-  readPluginWorkspaceTabRows,
-  type PluginTabSnapshotSource
-} from '../workers/host-api/plugin-workspace-tabs'
-export { readPluginWorkspaceChange, watchPluginWorkspaceContext } from './plugin-workspace-watch'
 
-export type PluginEvents = {
+type PluginEvents = {
   emitEvent(event: PluginEventName, payload: unknown): void
   /** Whether any approved worker or open panel listens, so unheard events cost nothing. */
   wantsEvent(event: PluginEventName): boolean
@@ -41,22 +51,47 @@ export type PluginEvents = {
 
 type RuntimeDelegateSource = Omit<
   PluginRuntimeDelegate,
-  | 'listAgentStatuses'
-  | 'listAgentTaskTitles'
-  | 'callRuntime'
-  | 'readWorkspaceTabRows'
-  | 'onWorkspaceTabsChanged'
+  'listAgentStatuses' | 'listAgentTaskTitles' | 'callRuntime'
 > & {
   listAgentTasksByPaneKey(): Readonly<Record<string, PluginAgentTask>>
-  /** The tab lists the runtime already holds; absent where it tracks none. */
-  mobileSessionTabsByWorktree?: { get(worktreeId: string): PluginTabSnapshotSource | undefined }
-  readRemoteLayoutWorkspace?(
-    environmentId: string,
-    worktreeId: string
-  ): PluginTabSnapshotSource | undefined
-  onWorkspaceTabsChanged?: PluginRuntimeDelegate['onWorkspaceTabsChanged']
   requireStore(): { getSettings(): { notifications?: NotificationSettings } }
+} & PluginTabsRuntimeSource
+
+type PluginAgentTask = Pick<AgentStatusOrchestrationContext, 'taskTitle' | 'dispatchStatus'>
+
+const TASK_TITLES_TTL_MS = 1000
+// A dispatch that ended leaves its pane, which then runs no task.
+const ENDED_DISPATCH: ReadonlySet<PluginAgentTask['dispatchStatus']> = new Set([
+  'completed',
+  'failed',
+  'circuit_broken'
+])
+
+/**
+ * Each pane's active dispatched task title, by pane key: only that it runs one and its title,
+ * never the dispatch's records. Kept for a second, since building it reads the orchestration
+ * database and plugins may poll `agents.list`.
+ */
+function pluginAgentTaskTitles(
+  read: () => Readonly<Record<string, PluginAgentTask>>
+): () => ReadonlyMap<string, string> {
+  let last: { at: number; titles: ReadonlyMap<string, string> } | null = null
+  return () => {
+    const now = Date.now()
+    if (last && now - last.at < TASK_TITLES_TTL_MS) {
+      return last.titles
+    }
+    const titles = new Map(
+      Object.entries(read()).flatMap(([paneKey, task]) =>
+        ENDED_DISPATCH.has(task.dispatchStatus) ? [] : [[paneKey, task.taskTitle ?? ''] as const]
+      )
+    )
+    last = { at: now, titles }
+    return titles
+  }
 }
+
+const WORKSPACE_CHANGE_DEBOUNCE_MS = 150
 
 /** Main's runtime, plus the hook server's agent rows, as the plugin host's delegate. */
 export function pluginRuntimeDelegate(
@@ -78,30 +113,7 @@ export function pluginRuntimeDelegate(
         : runtime.dispatchPluginNotification(input),
     listAgentStatuses: agentStatuses,
     listAgentTaskTitles: pluginAgentTaskTitles(() => runtime.listAgentTasksByPaneKey()),
-    ...(runtime.mobileSessionTabsByWorktree
-      ? {
-          readWorkspaceTabRows: (worktreeId: string, executionHostId?: string) => {
-            try {
-              return readPluginWorkspaceTabRows(worktreeId, {
-                hostId: executionHostId,
-                // Keyed reads only: listing tabs would refresh every PTY provider.
-                localSnapshot: (id) => runtime.mobileSessionTabsByWorktree?.get(id),
-                remoteSnapshot: (environmentId, id) =>
-                  runtime.readRemoteLayoutWorkspace?.(environmentId, id)
-              })
-            } catch {
-              // A malformed snapshot row must never break the context's other fields.
-              return undefined
-            }
-          }
-        }
-      : {}),
-    ...(runtime.onWorkspaceTabsChanged
-      ? {
-          onWorkspaceTabsChanged: (listener) =>
-            runtime.onWorkspaceTabsChanged?.(listener) ?? (() => {})
-        }
-      : {})
+    ...pluginWorkspaceTabsDelegate(runtime)
   }
 }
 
@@ -143,18 +155,7 @@ export function bindPluginRuntime(
     runtime,
     statuses,
     pluginRuntimeRpc(runtime, resolved.methods, resolved.lazyGroups),
-    sessions
-      ? ({ worktreeId, executionHostId }, terminals) =>
-          resolvePluginActiveAgent(
-            {
-              ...sessions,
-              ...localPluginChatSources,
-              readLiveFocusedTab: (id) => focusedTabOfLiveRow(runtime.readActiveSessionTab(id)),
-              agentStatuses: statuses
-            },
-            { worktreeId, hostId: executionHostId, terminals }
-          )
-      : undefined
+    pluginActiveAgentResolver(sessions, runtime, statuses)
   )
   service.setRuntimeDelegate(delegate)
   installPluginHookRunner(service, runtime)
@@ -171,7 +172,7 @@ export function bindPluginRuntime(
   return delegate
 }
 
-export async function listWorkspaceTerminals(
+async function listWorkspaceTerminals(
   delegate: PluginRuntimeDelegate,
   worktreeId: string
 ): Promise<PluginWorkspaceTerminal[]> {
@@ -245,6 +246,119 @@ export function createPluginAgentStatusForwarder(
     if (!draining) {
       draining = true
       void drain()
+    }
+  }
+}
+
+/**
+ * The `workspace.changed` payload for the context as it is now, plus the focused worktree id the
+ * watcher dedupes on (kept out of the payload because it can embed a provider path).
+ */
+export async function readPluginWorkspaceChange(delegate: PluginRuntimeDelegate): Promise<{
+  change: { context: PluginWorkspaceContext }
+  worktreeId: string | null
+  executionHostId?: ExecutionHostId
+  terminals: readonly PluginWorkspaceTerminal[]
+  target: PluginActiveAgentTarget
+}> {
+  const context = await delegate.resolveActiveWorktreeContext().catch(() => null)
+  const terminals = context
+    ? await listWorkspaceTerminals(delegate, context.worktreeId).catch(() => [])
+    : []
+  const { activeAgent, target, tabRows } = readPluginWorkspaceFocus(delegate, context, terminals)
+  return {
+    change: { context: projectPluginWorkspaceContext(context, terminals, activeAgent, tabRows) },
+    worktreeId: context?.worktreeId ?? null,
+    ...(context?.executionHostId ? { executionHostId: context.executionHostId } : {}),
+    terminals,
+    target
+  }
+}
+
+/**
+ * `workspace.changed`: after workspace session writes settle (focus moves, terminals open, close
+ * or are renamed), re-read the context and emit when it differs from the last one sent.
+ * Why: compare by worktree id too, so focus moving between identical-looking workspaces still emits.
+ */
+export function watchPluginWorkspaceContext(input: {
+  delegate: PluginRuntimeDelegate
+  events: PluginEvents
+  onSessionWritten: (listener: () => void) => () => void
+  onStateWritten: (listener: (domains: readonly string[] | undefined) => void) => () => void
+  identityTriggers?: readonly PluginIdentityTrigger[]
+  delayMs?: number
+  identityDelayMs?: number
+}): () => void {
+  let timer: ReturnType<typeof setTimeout> | null = null
+  let last: string | null = null
+  let focus: WatchedFocus | null = null
+  // Whether a read has seen the context since a plugin began listening.
+  let checked = false
+  let generation = 0
+  let disposed = false
+  const forget = (): void => {
+    last = null
+    focus = null
+    checked = false
+  }
+  const check = async (): Promise<void> => {
+    timer = null
+    if (disposed) {
+      return
+    }
+    if (!input.events.wantsEvent('workspace.changed')) {
+      forget()
+      return
+    }
+    const mine = ++generation
+    const read = await readPluginWorkspaceChange(input.delegate)
+    if (disposed || mine !== generation) {
+      return
+    }
+    if (!input.events.wantsEvent('workspace.changed')) {
+      forget()
+      return
+    }
+    checked = true
+    focus = watchedPluginFocus(read)
+    const { change, worktreeId } = read
+    const signature = JSON.stringify({ worktreeId, change })
+    if (signature !== last) {
+      last = signature
+      input.events.emitEvent('workspace.changed', change)
+    }
+  }
+  const schedule = (): void => {
+    if (disposed) {
+      return
+    }
+    if (!input.events.wantsEvent('workspace.changed')) {
+      forget()
+      return
+    }
+    timer ??= setTimeout(() => void check(), input.delayMs ?? WORKSPACE_CHANGE_DEBOUNCE_MS)
+  }
+  const stopSession = input.onSessionWritten(schedule)
+  // A folder workspace rename reaches the context through the catalog, not the session.
+  const stopCatalog = input.onStateWritten((domains) => {
+    if (savedWorkspaceCatalog(domains)) {
+      schedule()
+    }
+  })
+  const stopFocusSources = watchPluginFocusSources(input, {
+    isDisposed: () => disposed,
+    seen: () => ({ checked, focus }),
+    forget,
+    schedule,
+    check
+  })
+  return () => {
+    disposed = true
+    stopSession()
+    stopCatalog()
+    stopFocusSources()
+    if (timer) {
+      clearTimeout(timer)
     }
   }
 }

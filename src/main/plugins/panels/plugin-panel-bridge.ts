@@ -34,7 +34,7 @@ import type { ValidDiscoveredPlugin } from '../discovery/plugin-discovery'
 import type { PluginWorkerHandle } from '../workers/parent-process/plugin-host-process-types'
 import { PluginHostCallError } from '../workers/host-api/plugin-host-call-scope'
 import type { PluginRuntimeDelegate } from '../workers/host-api/plugin-host-service-bindings'
-import { readPluginWorkspaceChange } from '../runtime/plugin-workspace-watch'
+import { readPluginWorkspaceChange } from '../runtime/plugin-runtime-binding'
 import { pluginEventPayloadForRecipient } from '../workers/host-api/plugin-active-agent-projection'
 import {
   pluginFrameEventPayload,

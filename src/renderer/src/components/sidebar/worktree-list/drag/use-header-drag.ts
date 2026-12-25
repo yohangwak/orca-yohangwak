@@ -12,7 +12,7 @@ import type { ProjectOrderBy } from '../../../../../../shared/ui-chrome/ui-chrom
 import type { Repo } from '../../../../../../shared/repository/repo-types'
 import type { ExecutionHostId } from '../../../../../../shared/execution-host/execution-host'
 import type { HostSectionRow } from '../../../../../../shared/sidebar-list/hosts/host-section-rows'
-import type { WorktreeGroupBy } from '../../../../../../shared/sidebar-list/row-types'
+import type { Row, WorktreeGroupBy } from '../../../../../../shared/sidebar-list/row-types'
 import type { RenderRow } from '../listing/render-row'
 import {
   getProjectGroupHeaderSectionEndByGroupId,
@@ -22,11 +22,9 @@ import {
 import { projectGroupWindowDrop } from './sidebar-window-drop'
 import { useHostHeaderDrag } from './host-header-drag'
 import { useRepoHeaderDrag } from './project-header-drag'
-import {
-  getSidebarOrderedRepoHeaderIdsByBucket,
-  partitionSidebarHeaderDragRows
-} from './project-header-drop'
+import { getSidebarOrderedRepoHeaderIdsByBucket } from './project-header-drop'
 import { useProjectGroupHeaderDrag } from './project-group-header-drag'
+import { getVisibleRepoReorderOptions } from './visible-repo-reorder-options'
 import {
   getProjectGroupsInSidebarOrder,
   getProjectGroupTabOrderUpdates,
@@ -141,20 +139,27 @@ export function useWorktreeSidebarHeaderDrag(args: {
     return byGroupId
   }, [hasProjectGroups, projectGroups])
 
-  const { orderedHostIds, nonHostRows, visibleRepoRowIdentities } = useMemo(
-    () => partitionSidebarHeaderDragRows(rows),
-    [rows]
-  )
+  const repoReorderOptions = useMemo(() => getVisibleRepoReorderOptions(rows), [rows])
   const commitRepoReorder = useCallback(
     (orderedIds: string[]) => {
       onScrollIntent()
-      void appStoreActions.reorderRepos(
-        orderedIds,
-        visibleRepoRowIdentities.length > 0 ? { visibleRepoRowIdentities } : undefined
-      )
+      void appStoreActions.reorderRepos(orderedIds, repoReorderOptions)
     },
-    [onScrollIntent, visibleRepoRowIdentities]
+    [onScrollIntent, repoReorderOptions]
   )
+  const { orderedHostIds, nonHostRows } = useMemo(() => {
+    const hosts: ExecutionHostId[] = []
+    const nonHosts: Row[] = []
+    for (let i = 0; i < rows.length; i += 1) {
+      const row = rows[i]
+      if (row.type === 'host-header') {
+        hosts.push(row.hostId)
+      } else {
+        nonHosts.push(row)
+      }
+    }
+    return { orderedHostIds: hosts, nonHostRows: nonHosts }
+  }, [rows])
   const hostDrag = useHostHeaderDrag({
     orderedHostIds,
     onCommit: onReorderHostSections,

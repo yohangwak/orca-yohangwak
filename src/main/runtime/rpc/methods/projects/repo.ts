@@ -3,7 +3,10 @@ import { REPO_CREATE_METHODS } from './repo-create-methods'
 import { notShared, defineMethod } from '../../core'
 import { getRepoExecutionHostId } from '../../../../../shared/execution-host/execution-host'
 import { isRepoHidden } from '../../../../../shared/project/catalog/hidden-projects'
-import { projectReposWithActiveCanonicalOrder } from '../../../../project-order-file/active-canonical-project-order'
+import {
+  projectReposWithActiveCanonicalOrder,
+  recordCanonicalOrderIfApplied
+} from '../../../../project-order-file/active-canonical-project-order'
 import { projectCatalogIcons } from '../../workspace-client-views/deferred-catalog-icons'
 import { resolveReplySnapshot } from '../../workspace-client-views/content-snapshot-id'
 import { PROJECT_GROUP_METHODS } from './project-group-rpc-methods'
@@ -14,6 +17,7 @@ import {
   repoSearchRefSelectorForm
 } from './repo-search-ref-projection'
 import {
+  RepoIssueCommandRead,
   RepoSelector,
   RepoWithHost
 } from '../../../../../shared/rpc-contract/github/github-repo-target-params'
@@ -25,8 +29,10 @@ import {
   RepoCloneTarget,
   RepoHooksCheck,
   RepoHooksRead,
+  RepoIssueCommandWrite,
   RepoList,
   RepoPath,
+  RepoReorder,
   RepoBaseRefDefault,
   RepoSearchRefs,
   RepoSetBaseRef,
@@ -47,12 +53,12 @@ export const REPO_METHODS = [
       context.runtime.enrichMissingRepoGitRemoteIdentities?.()
       // Kept before the snapshot id is taken, so a workspace teammate's id is of their own reply.
       const listed = (await teammateWorkspaceLists(context))?.set.repoIds
-      const visibleRepos = context.runtime
+      const repos = context.runtime
         .listVisibleRepos()
         .filter((repo) => !listed || listed.has(repo.id))
         .map((repo) => projectRepoVisibilityForClient(repo, context))
       const { repos: orderedRepos, canonicalProjectOrder } = projectReposWithActiveCanonicalOrder(
-        visibleRepos,
+        repos,
         Boolean(listed)
       )
       // A workspace teammate can list scoped repos but cannot read the project catalog.
@@ -201,6 +207,16 @@ export const REPO_METHODS = [
     handler: async (params, { runtime }) => runtime.removeProject(params.repo)
   }),
   defineMethod({
+    name: 'repo.reorder',
+    ...notShared('workspace'),
+    params: RepoReorder,
+    handler: (params, { runtime }) =>
+      recordCanonicalOrderIfApplied(
+        runtime.reorderRepos(params.orderedIds),
+        params.canonicalOrderedKeys
+      )
+  }),
+  defineMethod({
     name: 'repo.setBaseRef',
     ...notShared('workspace'),
     params: RepoSetBaseRef,
@@ -259,5 +275,21 @@ export const REPO_METHODS = [
     ...notShared('workspace'),
     params: RepoSelector,
     handler: async (params, { runtime }) => runtime.inspectRepoSetupScriptImports(params.repo)
+  }),
+  defineMethod({
+    name: 'repo.issueCommandRead',
+    ...notShared('workspace'),
+    params: RepoIssueCommandRead,
+    handler: async (params, { runtime }) =>
+      runtime.readRepoIssueCommand(params.repo, { wakeWslDistro: params.wakeWslDistro })
+  }),
+  defineMethod({
+    name: 'repo.issueCommandWrite',
+    ...notShared('workspace'),
+    params: RepoIssueCommandWrite,
+    handler: async (params, { runtime }) =>
+      runtime.writeRepoIssueCommand(params.repo, params.content, {
+        wakeWslDistro: params.wakeWslDistro
+      })
   })
 ]

@@ -19,11 +19,7 @@ import { ERROR_TOAST_DURATION } from './repo-state'
 import { fetchRuntimeAddProjectPathStatus, getRuntimeEnvironmentDisplayName } from './owner-routing'
 import { adoptFromEndpoint } from '../host-catalog/endpoint-catalog-adoption'
 import { mergeProjectCompatibilityForHostRepoChange } from './repo-catalog-identity'
-import {
-  applyRepoOrderPreservingCurrentRef,
-  captureBaseRepoOrderIdentities,
-  restoreBaseRepoOrder
-} from './repo-base-order'
+import { placeAddedRepo } from './repo-base-order'
 import { warnIfProjectKnownInAnotherProfile } from '../projects/project-profile-presence'
 import { warnIfProjectCrossesWslFilesystemBoundary } from '../projects/project-wsl-filesystem-boundary-advisory'
 import { selectWorktreesByRepo } from '../workspaces/catalog/workspace-record-fields'
@@ -138,21 +134,11 @@ export function createRepoAddActions(
           if (existing && getRepoKind(existing) === getRepoKind(repo)) {
             return s
           }
-          const baseRepos = restoreBaseRepoOrder(s.repos, s.baseRepoOrderIdentities)
-          const existingInBase = baseRepos.find((r) => getRepoHostIdentity(r) === repoIdentity)
-          const nextBaseRepos = existingInBase
-            ? baseRepos.map((r) => (r === existingInBase ? repo : r))
-            : [...baseRepos, repo]
-          const nextRepos = applyRepoOrderPreservingCurrentRef(
-            nextBaseRepos,
-            s.repos,
-            s.manualRepoOrder,
-            s.canonicalProjectOrder
-          )
+          const { repos: nextRepos, baseRepoOrderIdentities } = placeAddedRepo(s, repo)
           const hostId = getRepoExecutionHostId(repo)
           return {
             repos: nextRepos,
-            baseRepoOrderIdentities: captureBaseRepoOrderIdentities(nextBaseRepos),
+            baseRepoOrderIdentities,
             ...mergeProjectCompatibilityForHostRepoChange({
               previous: { projects: s.projects, projectHostSetups: s.projectHostSetups },
               nextRepos,

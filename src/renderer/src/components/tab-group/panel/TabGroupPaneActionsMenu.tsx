@@ -12,6 +12,8 @@ import { useTranslate } from '@/i18n/use-translate'
 import { useNativeChatQuickCommandsMenu } from '../../native-chat/pane/actions/use-native-chat-quick-commands-menu'
 import { focusStripActionsReturnTarget } from './strip-actions-return-focus'
 import { isGroupFocusedInStore } from './is-group-focused-in-store'
+import { TabGroupPaneCloseButton } from './TabGroupPaneCloseButton'
+import { usePaneCloseButtonFocus } from './use-pane-close-button-focus'
 import { TabWindowMenuItems } from '../../tab-bar/pane-actions/TabWindowMenuItems'
 import { useTabWindowMenuModel } from '../../tab-bar/pane-actions/tab-window-menu-model'
 
@@ -83,10 +85,6 @@ export function TabGroupPaneActionsMenu({
   quickCommandsSlotRef
 }: TabGroupPaneActionsMenuProps): React.JSX.Element {
   const t = useTranslate()
-  const closeLabel = t(
-    'auto.components.tab.group.TabGroupPanel.closePaneColumn',
-    'Close split pane'
-  )
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false)
   const requestedOpen = controlledOpen ?? uncontrolledOpen
   // Why: the strip stays mounted when focus or the workspace moves away; never show it for a stale group.
@@ -94,8 +92,7 @@ export function TabGroupPaneActionsMenu({
   const setOpen = onControlledOpenChange ?? setUncontrolledOpen
   const [offerQuickCommandsSubmenu, setOfferQuickCommandsSubmenu] = useState(false)
   const triggerRef = useRef<HTMLButtonElement>(null)
-  const closeButtonRef = useRef<HTMLButtonElement>(null)
-  const dismissedOutsideRef = useRef(false)
+  const { closeButtonRef, ...paneCloseFocus } = usePaneCloseButtonFocus(triggerRef)
   const quickCommands = useNativeChatQuickCommandsMenu(
     hasQuickCommandsTarget ? { worktreeId, groupId } : undefined,
     () => setOpen(false),
@@ -114,9 +111,7 @@ export function TabGroupPaneActionsMenu({
   )
   const handleOpenChange = (next: boolean): void => {
     // Why: the menu renders in a portal, so check the strip's container-query result when it opens.
-    if (next) {
-      dismissedOutsideRef.current = false
-    }
+    paneCloseFocus.onOpenChange(next)
     setOfferQuickCommandsSubmenu(next ? isSlotHidden(quickCommandsSlotRef.current) : false)
     setOpen(next)
   }
@@ -157,29 +152,7 @@ export function TabGroupPaneActionsMenu({
     <>
       {/* Why: surface Close directly on split panes so closing a split column is one click without opening ⋯. */}
       {onCloseGroup ? (
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <button
-              ref={closeButtonRef}
-              type="button"
-              data-pane-close-trigger=""
-              aria-label={closeLabel}
-              onClick={(event) => {
-                event.stopPropagation()
-                onCloseGroup()
-              }}
-              className="my-auto flex h-7 w-7 shrink-0 items-center justify-center gap-1 rounded-md text-muted-foreground hover:bg-accent/50 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent @min-[481px]/tab-strip:w-auto @min-[481px]/tab-strip:px-1.5 @max-[163px]/tab-strip:hidden group-has-[[data-pinned-home-with-strip]]/tab-strip-row:@max-[203px]/tab-strip:hidden"
-            >
-              <X className="size-4 @min-[481px]/tab-strip:size-3.5" />
-              <span className="text-[12px] font-medium @max-[480px]/tab-strip:hidden">
-                {closeLabel}
-              </span>
-            </button>
-          </TooltipTrigger>
-          <TooltipContent side="bottom" sideOffset={6}>
-            {closeLabel}
-          </TooltipContent>
-        </Tooltip>
+        <TabGroupPaneCloseButton buttonRef={closeButtonRef} onCloseGroup={onCloseGroup} />
       ) : null}
       <Tooltip>
         <DropdownMenu modal={false} open={open} onOpenChange={handleOpenChange}>
@@ -203,26 +176,12 @@ export function TabGroupPaneActionsMenu({
             align="end"
             side="bottom"
             sideOffset={4}
-            onInteractOutside={() => {
-              dismissedOutsideRef.current = true
-            }}
+            onInteractOutside={paneCloseFocus.onInteractOutside}
             onCloseAutoFocus={(event) => {
-              const dismissedOutside = dismissedOutsideRef.current
-              dismissedOutsideRef.current = false
-              if (!isFocused) {
+              if (!isFocused || triggerRef.current?.checkVisibility?.() === false) {
                 event.preventDefault()
-                return
               }
-              const triggerHidden =
-                triggerRef.current?.checkVisibility?.() === false ||
-                triggerRef.current?.offsetParent === null
-              if (triggerHidden) {
-                event.preventDefault()
-                const close = closeButtonRef.current
-                if (!dismissedOutside && close?.offsetParent) {
-                  close.focus()
-                }
-              }
+              paneCloseFocus.onCloseAutoFocus(event, isFocused)
             }}
           >
             <PaneActionsMenuBody

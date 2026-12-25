@@ -9,10 +9,7 @@ import {
 } from '../../../../../src/shared/execution-host/execution-host'
 import type { HostProjectGroup } from '../../../project-admission/use-host-project-groups'
 import type { RpcClient } from '../../../transport/rpc/rpc-client-contract'
-import type {
-  MobileWorkspaceRepo,
-  NewWorktreeFolderLaunch
-} from '../forms/new-worktree-modal-types'
+import type { MobileWorkspaceRepo } from '../forms/new-worktree-modal-types'
 
 /** The server a repo runs on; undefined for the desktop's own (local, SSH, folder). */
 export function serverOf(repo: MobileWorkspaceRepo): `runtime:${string}` | undefined {
@@ -55,20 +52,4 @@ export function formHostRepos(
     slug: deriveRepoSlug(repo)
   }))
   return { hostRepos, pasteRepos }
-}
-
-export function buildFolderLaunchSubmit(folderLaunch: NewWorktreeFolderLaunch | undefined) {
-  if (!folderLaunch) {
-    return {}
-  }
-  return {
-    folderLaunch: {
-      ...folderLaunch.submit,
-      executionHostId: folderLaunch.executionHostId,
-      parent: {
-        parentWorkspace: folderLaunch.parentWorkspace,
-        parentWorkspaceOrigin: 'manual' as const
-      }
-    }
-  }
 }

@@ -13,9 +13,10 @@ import Animated from 'react-native-reanimated'
 import { useMobileTranslation } from '../../../i18n/use-mobile-translation'
 import { MobileNativeChatComposerSuggestions } from './menus/MobileNativeChatComposerMenu'
 import { MobileNativeChatComposerPromptSuggestionSurface } from './field/MobileNativeChatComposerPromptSuggestionSurface'
-import { MobileNativeChatComposerActionRow } from './field/MobileNativeChatComposerActionRow'
+import { MobileNativeChatComposerModeRow } from './field/MobileNativeChatComposerModeRow'
 import { MobileNativeChatComposerAttachments } from './attachments/MobileNativeChatComposerAttachments'
 import type { PendingNativeChatFile } from './attachments/mobile-native-chat-file-attachment'
+import { MobileNativeChatComposerAttachButton } from './attachments/MobileNativeChatComposerAttachButton'
 import { useMobileNativeChatPickerPresentation } from '../input/session-options/use-mobile-native-chat-picker-presentation'
 import type { PendingNativeChatImage } from './attachments/mobile-native-chat-image-attachment'
 import { mobileNativeChatComposerPasteHandler } from './attachments/mobile-native-chat-composer-paste'
@@ -23,16 +24,23 @@ import { useMobileNativeChatComposerMenu } from './menus/use-mobile-native-chat-
 import { useMobileNativeChatMentionBots } from './menus/use-mobile-native-chat-mention-bots'
 import { shownDictationPreview } from './menus/mobile-native-chat-bot-mention-display'
 import { mobileNativeChatComposerStylesSheet as stylesSheet } from './field/mobile-native-chat-composer-styles'
+import { composerInputStylesSheet as inputStylesSheet } from '../../../components/composer-input/composer-input-styles'
 import { InputFocusBackdrop } from '../../../components/composer-input/InputFocusBackdrop'
+import { MobileNativeChatComposerSendSlot } from './delivery/MobileNativeChatComposerSendSlot'
 import { useMobileNativeChatComposerSend } from './delivery/use-mobile-native-chat-composer-send'
 import { useMobileNativeChatHiddenCharacters } from './hidden-characters/use-mobile-native-chat-hidden-characters'
+import { MobileNativeChatEditActions } from './field/MobileNativeChatEditActions'
 import {
   MobileNativeChatContextLimitLine,
   mobileNativeChatContextNearLimit
 } from './commands/MobileNativeChatContextUsage'
 import { mobileNativeChatComposerModes } from './commands/mobile-native-chat-composer-modes'
 import type { MobileNativeChatSendIntent } from './delivery/mobile-native-chat-send'
-import { useMobileNativeChatDictationFailed } from './dictation/MobileNativeChatDictationLeading'
+import { MobileNativeChatComposerMic } from './dictation/MobileNativeChatComposerMic'
+import {
+  MobileNativeChatDictationLeading,
+  useMobileNativeChatDictationFailed
+} from './dictation/MobileNativeChatDictationLeading'
 import { useMobileNativeChatComposerCollapse } from './field/use-mobile-native-chat-composer-collapse'
 import { useMobileNativeChatSteerChordPreview } from './field/use-mobile-native-chat-steer-chord-preview'
 import { useMobileNativeChatComposerGoalMode } from './commands/use-mobile-native-chat-composer-goal-mode'
@@ -40,6 +48,7 @@ import { useMobileNativeChatOrcaCommands } from './commands/use-mobile-native-ch
 import type { MobileNativeChatComposerProps as Props } from './mobile-native-chat-composer-props'
 import { MobileNativeChatMcpTray } from '../mcp/MobileNativeChatMcpTray'
 import { MobileNativeChatEdgeTabs } from './hidden-characters/MobileNativeChatEdgeTabs'
+import { tuiAgentDisplayName } from '../../../../../src/shared/agent-launch/catalog/tui-agent-display-names'
 import { useThemedStyles } from '../../../theme/themed-styles'
 
 const NO_FILE_PATHS: string[] = []
@@ -49,47 +58,53 @@ const NO_FILES: PendingNativeChatFile[] = []
 /** What a chat's composer sends through, which the chat view hands down from its route. */
 export type MobileNativeChatSendProps = Pick<Props, 'onSend' | 'sendFollowUp'>
 
-export function MobileNativeChatComposer(props: Props): React.JSX.Element {
-  const {
-    inputRef,
-    draftScopeKey,
-    insertDictation,
-    editSession,
-    onPickSkill,
-    value,
-    onChangeText,
-    onSend,
-    sendSurfaceId,
-    getSendCompletionGeneration,
-    getComposerEditGeneration,
-    agent = null,
-    structured = null,
-    sessionOptions,
-    contextUsage = null,
-    onPasteImages,
-    attachments = NO_ATTACHMENTS,
-    imageSource,
-    onRemoveAttachment,
-    isAttaching = false,
-    micActive = false,
-    micStarting,
-    micProcessing,
-    disabled = false,
-    readOnly = false,
-    offline = false,
-    sendDisabled = false,
-    placeholder,
-    promptSuggestion = null,
-    filePaths = NO_FILE_PATHS,
-    roomMentions,
-    onNeedFiles,
-    fileReference,
-    skillDiscovery,
-    onNeedSkills,
-    stop = null,
-    sendFollowUp = null,
-    steerHead
-  } = props
+export function MobileNativeChatComposer({
+  roomReplies,
+  inputRef,
+  draftScopeKey,
+  insertDictation,
+  editSession,
+  onPickSkill,
+  value,
+  onChangeText,
+  onSend,
+  sendSurfaceId,
+  getSendCompletionGeneration,
+  getComposerEditGeneration,
+  agent = null,
+  structured = null,
+  sessionOptions,
+  contextUsage = null,
+  onAttachImage,
+  onPasteImages,
+  attachments = NO_ATTACHMENTS,
+  imageSource,
+  onRemoveAttachment,
+  isAttaching = false,
+  onMicPress,
+  micActive = false,
+  micStarting,
+  micProcessing,
+  dictationMode,
+  onMicPressIn,
+  onMicPressOut,
+  disabled = false,
+  readOnly = false,
+  offline = false,
+  sendDisabled = false,
+  placeholder,
+  promptSuggestion = null,
+  filePaths = NO_FILE_PATHS,
+  roomMentions,
+  onNeedFiles,
+  fileReference,
+  skillDiscovery,
+  onNeedSkills,
+  stop = null,
+  sendFollowUp = null,
+  steerHead
+}: Props): React.JSX.Element {
+  const inputStyles = useThemedStyles(inputStylesSheet)
   const styles = useThemedStyles(stylesSheet)
   const t = useMobileTranslation()
   const fallbackInputRef = useRef<TextInputInstance>(null)
@@ -229,6 +244,15 @@ export function MobileNativeChatComposer(props: Props): React.JSX.Element {
     onSend,
     fieldRef
   })
+  const mic = onMicPress ? (
+    <MobileNativeChatComposerMic
+      {...{ onMicPress, micActive, micStarting, micProcessing, dictationMode }}
+      {...{ onMicPressIn, onMicPressOut, cancelRef }}
+      targetScope={draftScopeKey}
+      disabled={disabled || offline}
+      filled
+    />
+  ) : null
   const dictationFailed = useMobileNativeChatDictationFailed()
   const composerIdle =
     !editSession &&
@@ -249,7 +273,6 @@ export function MobileNativeChatComposer(props: Props): React.JSX.Element {
     goal.placeholder ?? placeholder ?? t('chat.composer.askAnything', 'Ask anything')
   const followUp = goal.sendFollowUp(sendFollowUp)
   const headChord = goal.holdsFollowUp ? undefined : steerHead
-  const canQuickSend = !disabled && !offline && !sendDisabled
   const queuesAlt = !editSession && followUp?.offersChoice === true && followUp.action === 'steer'
   const chordFields = { root: groupRef, value, draftScopeKey, attachmentCount, structured, agent }
   const steerChord = useMobileNativeChatSteerChordPreview({
@@ -261,7 +284,9 @@ export function MobileNativeChatComposer(props: Props): React.JSX.Element {
     sendAlternate: () => void handleSend({ alternate: true }, true)
   })
   const composerPromptSuggestion =
-    composerIdle && canQuickSend && !sending && !goal.chip && !stop ? promptSuggestion : null
+    composerIdle && !disabled && !offline && !sendDisabled && !sending && !goal.chip && !stop
+      ? promptSuggestion
+      : null
   const content = (
     <View ref={groupRef} testID="native-chat-composer-group">
       <MobileNativeChatComposerSuggestions
@@ -277,7 +302,9 @@ export function MobileNativeChatComposer(props: Props): React.JSX.Element {
         {goal.strip}
         {readOnly ? null : (
           <MobileNativeChatEdgeTabs
-            {...{ value, onChangeText, onSend, canQuickSend, fieldRef, hidden, editSession }}
+            {...{ value, onChangeText, fieldRef, hidden, editSession }}
+            onSend={onSend}
+            canQuickSend={!disabled && !offline && !sendDisabled}
           />
         )}
         <Animated.View style={[styles.bar, collapse.frame]} testID="native-chat-composer">
@@ -329,28 +356,53 @@ export function MobileNativeChatComposer(props: Props): React.JSX.Element {
                 editable={editable}
               />
             </Animated.View>
-            <MobileNativeChatComposerActionRow
-              composerProps={props}
-              collapsed={collapsed}
-              collapseFade={collapse.fade}
-              onSlotWidth={collapse.onSlotWidth}
-              modes={modes}
-              pickerState={pickerState}
-              menu={menu}
-              goalChip={goal.chip}
-              attachmentCount={attachmentCount}
-              canSend={canSend}
-              sending={sending}
-              filesUploading={filesUploading}
-              micLive={micLive}
-              followUp={followUp}
-              steerChord={steerChord}
-              headChord={headChord}
-              focused={focused}
-              fieldRef={fieldRef}
-              cancelRef={cancelRef}
-              onSend={(intent, keepFocus) => void handleSend(intent, keepFocus)}
-            />
+            <View
+              style={[inputStyles.actionRow, collapsed && styles.pillActionRow]}
+              testID="native-chat-composer-actions"
+            >
+              <MobileNativeChatDictationLeading
+                {...{ micActive, micStarting, micProcessing, cancelRef }}
+              >
+                <MobileNativeChatComposerAttachButton
+                  onAttachImage={onAttachImage}
+                  onAttachFiles={structured?.onAttachFiles}
+                  structured={structured !== null}
+                  isAttaching={isAttaching}
+                  disabled={disabled || offline}
+                  menu={menu}
+                  plan={modes.plan}
+                  onGoal={modes.onGoal}
+                />
+                {collapsed ? null : (
+                  <MobileNativeChatComposerModeRow
+                    fade={collapse.fade}
+                    {...{ roomReplies, sessionOptions, focused, fieldRef }}
+                    title={tuiAgentDisplayName(agent ?? '') ?? undefined}
+                    context={modes.context}
+                    sendInFlight={sending || isAttaching}
+                    picker={pickerState}
+                    goalChip={goal.chip}
+                  />
+                )}
+              </MobileNativeChatDictationLeading>
+              {editSession ? mic : null}
+              {editSession ? (
+                <MobileNativeChatEditActions
+                  canSave={canSend}
+                  saving={sending}
+                  onCancel={editSession.cancel}
+                  onSave={() => void handleSend()}
+                />
+              ) : (
+                <MobileNativeChatComposerSendSlot
+                  {...{ value, draftScopeKey, attachmentCount, followUp, canSend, sending, stop }}
+                  {...{ mic, micLive, sendDisabled, steerChord, steerHead: headChord }}
+                  attaching={isAttaching || filesUploading || micLive}
+                  onSend={(intent, keepFocus) => void handleSend(intent, keepFocus)}
+                  onWidth={collapse.onSlotWidth}
+                />
+              )}
+            </View>
           </View>
         </Animated.View>
         {editSession ? null : <MobileSlackMirrorItem />}

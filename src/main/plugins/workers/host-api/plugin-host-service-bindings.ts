@@ -18,6 +18,7 @@ import {
   type PluginListedTerminal,
   type PluginWorkspaceTerminal
 } from './plugin-workspace-projection'
+import { pluginFocusHostServices } from './plugin-focused-workspace-context'
 import type { PluginActiveAgentResolution } from './plugin-active-agent-projection'
 import type { ExecutionHostId } from '../../../../shared/execution-host/execution-host'
 import type { PluginTabRow } from './plugin-workspace-tabs'
@@ -120,21 +121,7 @@ export function bindPluginHostServices(input: {
       )
       return result.terminals.slice(0, PLUGIN_WORKSPACE_TERMINAL_LIMIT).map(pluginWorkspaceTerminal)
     },
-    resolveActiveAgent: (context, terminals) => {
-      try {
-        return (
-          delegate.resolveActiveAgent?.(context, terminals) ?? {
-            activeAgent: undefined,
-            target: {}
-          }
-        )
-      } catch {
-        // `activeAgent` is optional: a failed read leaves the rest of the context intact.
-        return { activeAgent: undefined, target: {} }
-      }
-    },
-    readWorkspaceTabRows: (worktreeId, executionHostId) =>
-      delegate.readWorkspaceTabRows?.(worktreeId, executionHostId),
+    ...pluginFocusHostServices(delegate),
     listAgentStatuses: () => delegate.listAgentStatuses?.() ?? [],
     listAgentTaskTitles: () => {
       try {

@@ -1,45 +1,31 @@
 import { useMemo, useState } from 'react'
-import type { ExecutionHostId } from '../../../../../src/shared/execution-host/execution-host'
-import { getProjectIdentityKey } from '../../../../../src/shared/project/host-setup/project-host-setup-projection'
 import type { Translate } from '../../../i18n/mobile-i18n'
 import type { MobileWorkspaceRepo } from '../forms/new-worktree-modal-types'
+import type { NewWorkspaceProjectOption } from '../../source-selection/presentation/new-workspace-project-targets'
 import {
   PROJECT_PICKER_SECTION_THRESHOLD,
-  buildNewWorkspaceProjectOptions,
-  buildNewWorkspaceRunTargetOptions,
-  getNewWorkspaceRunTarget,
+  buildNewWorkspaceProjectSections,
   getRecentNewWorkspaceProjectIds,
   orderNewWorkspaceProjectsByIds,
   type NewWorkspaceProjectActivity
-} from '../../source-selection/presentation/new-workspace-project-targets'
+} from '../../source-selection/presentation/new-workspace-project-recency'
+import type { NewWorkspaceGroupOption } from './use-new-workspace-group-target'
 
 export function useNewWorkspaceProjectPicker(args: {
+  projectPickerItems: NewWorkspaceProjectOption<MobileWorkspaceRepo>[]
   repos: readonly MobileWorkspaceRepo[]
   groupCount: number
-  selectedRepo: MobileWorkspaceRepo | null
-  preferredProjectHostId: ExecutionHostId | null
   projectActivity: readonly NewWorkspaceProjectActivity[] | undefined
   projectDrawerOpen: boolean
-  hostPlatform: NodeJS.Platform | null
-  hostLabelById: ReadonlyMap<ExecutionHostId, string> | undefined
-  t: Translate
 }) {
   const {
+    projectPickerItems: baseProjectPickerItems,
     repos,
     groupCount,
-    selectedRepo,
-    preferredProjectHostId,
     projectActivity,
-    projectDrawerOpen,
-    hostPlatform,
-    hostLabelById,
-    t
+    projectDrawerOpen
   } = args
 
-  const baseProjectPickerItems = useMemo(
-    () => buildNewWorkspaceProjectOptions(repos, preferredProjectHostId, t),
-    [preferredProjectHostId, repos, t]
-  )
   const isLongList = baseProjectPickerItems.length + groupCount >= PROJECT_PICKER_SECTION_THRESHOLD
   const [wasOpen, setWasOpen] = useState(projectDrawerOpen)
   const [longListActive, setLongListActive] = useState(projectDrawerOpen && isLongList)
@@ -66,31 +52,41 @@ export function useNewWorkspaceProjectPicker(args: {
     )
   }
 
-  const projectPickerItems = useMemo(
+  const orderedProjectPickerItems = useMemo(
     () =>
       longListActive
         ? orderNewWorkspaceProjectsByIds(baseProjectPickerItems, recentProjectIds)
         : baseProjectPickerItems,
     [baseProjectPickerItems, longListActive, recentProjectIds]
   )
-  const selectedProjectId = selectedRepo ? getProjectIdentityKey(selectedRepo) : null
-  const selectedProject =
-    projectPickerItems.find((project) => project.id === selectedProjectId) ?? null
-  const runTargetPickerItems = useMemo(
-    () =>
-      buildNewWorkspaceRunTargetOptions(repos, selectedProjectId, t, hostPlatform, hostLabelById),
-    [hostLabelById, hostPlatform, repos, selectedProjectId, t]
-  )
-  const selectedRunTarget = selectedRepo
-    ? getNewWorkspaceRunTarget(selectedRepo, t, hostPlatform, hostLabelById)
-    : null
 
-  return {
-    projectPickerItems,
-    recentProjectIds,
-    selectedProjectId,
-    selectedProject,
-    runTargetPickerItems,
-    selectedRunTarget
-  }
+  return { orderedProjectPickerItems, recentProjectIds }
+}
+
+/** The Project drawer's rows and their Recent / Projects / Folders grouping. */
+export function useNewWorkspaceProjectSections(
+  projectPickerItems: NewWorkspaceProjectOption<MobileWorkspaceRepo>[],
+  groupPickerItems: NewWorkspaceGroupOption[],
+  recentProjectIds: readonly string[],
+  t: Translate
+) {
+  const items = useMemo(
+    () => [...projectPickerItems, ...groupPickerItems],
+    [groupPickerItems, projectPickerItems]
+  )
+  const sections = useMemo(
+    () =>
+      buildNewWorkspaceProjectSections({
+        projectItems: projectPickerItems,
+        groupItems: groupPickerItems,
+        recentProjectIds,
+        labels: {
+          recent: t('components.newWorktreeModalDrawers.recentProjects', 'Recent'),
+          projects: t('components.newWorktreeModalDrawers.allProjects', 'Projects'),
+          folders: t('components.newWorktreeModalDrawers.folderProjects', 'Folders')
+        }
+      }),
+    [groupPickerItems, projectPickerItems, recentProjectIds, t]
+  )
+  return { items, sections }
 }

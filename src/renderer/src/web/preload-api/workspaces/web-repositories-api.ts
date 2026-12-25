@@ -2,7 +2,6 @@ import type { PreloadApi } from '../../../../../preload/api-types'
 import { legacyBaseRefSearchResult } from '../../../../../shared/worktree/base-refs/base-ref-search-result'
 import type { CloneTargetCheck } from '../../../../../shared/git/clone/clone-target-check'
 import type { Repo } from '../../../../../shared/repository/repo-types'
-import type { ProjectOrderFileState } from '../../../../../shared/project-order-file/canonical-project-order'
 import { getRuntimeDefaultCreateProjectParent } from '@/components/sidebar/project-admission/create/runtime-create-project-parent'
 import {
   callRuntimeResult,
@@ -15,30 +14,14 @@ import {
   requireActiveEnvironment
 } from '../../runtime/client/web-runtime-session'
 import { noopUnsubscribe } from '../web-storage'
+import { createWebProjectOrderEvents } from './web-project-order-events'
 
 export function createReposApi(): NonNullable<Partial<PreloadApi>['repos']> {
-  const projectOrderListeners = new Set<(state: ProjectOrderFileState) => void>()
-  let projectOrderRevision = 0
-
+  const projectOrder = createWebProjectOrderEvents()
   return {
     list: async () => {
-      const owned = await callRuntimeResultWithOwner<{
-        repos: Repo[]
-        canonicalProjectOrder?: string[]
-      }>('repo.list')
-      if (Array.isArray(owned.result.canonicalProjectOrder)) {
-        projectOrderRevision += 1
-        const projects = owned.result.canonicalProjectOrder
-        const nextState: ProjectOrderFileState = {
-          status: projects.length > 0 ? 'ok' : 'missing',
-          exists: projects.length > 0,
-          projects,
-          revision: projectOrderRevision
-        }
-        for (const listener of projectOrderListeners) {
-          listener(nextState)
-        }
-      }
+      const owned = await callRuntimeResultWithOwner<{ repos: Repo[] }>('repo.list')
+      projectOrder.publishListed(owned.result)
       return owned.result.repos.map((repo) => withRuntimeRepoOwner(repo, owned.hostId))
     },
     // A WSL move is a desktop's own; a paired web client never holds the retained local rows.
@@ -121,12 +104,7 @@ export function createReposApi(): NonNullable<Partial<PreloadApi>['repos']> {
       })
       return result.refDetails ?? result.refs.map(legacyBaseRefSearchResult)
     },
-    onChanged: () => noopUnsubscribe,
-    onProjectOrderFileChanged: (callback) => {
-      projectOrderListeners.add(callback)
-      return () => {
-        projectOrderListeners.delete(callback)
-      }
-    }
+    onProjectOrderFileChanged: projectOrder.subscribe,
+    onChanged: () => noopUnsubscribe
   }
 }

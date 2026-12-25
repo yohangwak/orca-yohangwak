@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import type { ExecutionHostId } from '../../../../../src/shared/execution-host/execution-host'
+import { buildNewWorkspaceProjectOptions } from './new-workspace-project-targets'
 import {
-  buildNewWorkspaceProjectOptions,
   buildNewWorkspaceProjectSections,
   getRecentNewWorkspaceProjectIds,
   orderNewWorkspaceProjectsByIds
-} from './new-workspace-project-targets'
+} from './new-workspace-project-recency'
 
 function makeRepo(
   id: string,

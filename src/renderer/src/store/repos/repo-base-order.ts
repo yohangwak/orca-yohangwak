@@ -1,8 +1,19 @@
 import type { Repo } from '../../../../shared/repository/repo-types'
 import type { ManualRepoOrderEntry } from '../../../../shared/ui-chrome/ui-chrome-types'
-import { getRepoExecutionHostId } from '../../../../shared/execution-host/execution-host'
-import { applyRepoOrder } from '../../../../shared/project-order-file/canonical-project-order'
+import {
+  getRepoExecutionHostId,
+  type ExecutionHostId
+} from '../../../../shared/execution-host/execution-host'
+import { getRepoHostIdentity } from '../../../../shared/repository/repo-host-identity'
+import {
+  applyRepoOrder,
+  canonicalProjectOrdersEqual,
+  normalizeCanonicalProjectOrder
+} from '../../../../shared/project-order-file/canonical-project-order'
+import { isWebClientLocation } from '@/app-shell/platform/web-client-location'
+import type { AppState } from '../types'
 import { getRepoRowIdentity } from './repo-host-identity'
+import type { FetchedRepoCatalog } from './repo-catalog-merge'
 
 export function captureBaseRepoOrderIdentities(repos: readonly Repo[]): readonly string[] {
   return repos.map(getRepoRowIdentity)
@@ -10,9 +21,9 @@ export function captureBaseRepoOrderIdentities(repos: readonly Repo[]): readonly
 
 export function restoreBaseRepoOrder(
   repos: readonly Repo[],
-  baseOrderIdentities: readonly string[]
+  baseOrderIdentities: readonly string[] | undefined
 ): readonly Repo[] {
-  if (baseOrderIdentities.length === 0 || repos.length <= 1) {
+  if (!baseOrderIdentities?.length || repos.length <= 1) {
     return repos
   }
   const rankByIdentity = new Map<string, number>()
@@ -115,23 +126,98 @@ export function applyRepoOrderPreservingCurrentRef(
   )
 }
 
-export function projectUpdatedReposWithBaseOrder(
-  nextRepos: readonly Repo[],
-  state: {
-    repos: readonly Repo[]
-    baseRepoOrderIdentities: readonly string[]
-    manualRepoOrder: readonly ManualRepoOrderEntry[] | null | undefined
-    canonicalProjectOrder: readonly string[] | null | undefined
-  }
-): { repos: readonly Repo[]; baseRepoOrderIdentities: readonly string[] } {
-  const nextBaseRepos = restoreBaseRepoOrder(nextRepos, state.baseRepoOrderIdentities)
+type RepoOrderState = {
+  repos: readonly Repo[]
+  baseRepoOrderIdentities: readonly string[]
+  manualRepoOrder: readonly ManualRepoOrderEntry[] | null | undefined
+  canonicalProjectOrder: readonly string[] | null | undefined
+}
+
+type OrderedRepos = { repos: readonly Repo[]; baseRepoOrderIdentities: readonly string[] }
+
+/** Lays the manual and file orders over rows that are already in base order. */
+export function overlayRepoOrder(
+  baseRepos: readonly Repo[],
+  state: Omit<RepoOrderState, 'baseRepoOrderIdentities'>
+): OrderedRepos {
   return {
     repos: applyRepoOrderPreservingCurrentRef(
-      nextBaseRepos,
+      baseRepos,
       state.repos,
       state.manualRepoOrder,
       state.canonicalProjectOrder
     ),
-    baseRepoOrderIdentities: captureBaseRepoOrderIdentities(nextBaseRepos)
+    baseRepoOrderIdentities: captureBaseRepoOrderIdentities(baseRepos)
   }
+}
+
+export function projectUpdatedReposWithBaseOrder(
+  nextRepos: readonly Repo[],
+  state: RepoOrderState
+): OrderedRepos {
+  return overlayRepoOrder(restoreBaseRepoOrder(nextRepos, state.baseRepoOrderIdentities), state)
+}
+
+/** An added row replaces its same-host row in base order, else goes last. */
+export function placeAddedRepo(state: RepoOrderState, repo: Repo): OrderedRepos {
+  const baseRepos = restoreBaseRepoOrder(state.repos, state.baseRepoOrderIdentities)
+  const identity = getRepoHostIdentity(repo)
+  const existing = baseRepos.find((r) => getRepoHostIdentity(r) === identity)
+  return overlayRepoOrder(
+    existing ? baseRepos.map((r) => (r === existing ? repo : r)) : [...baseRepos, repo],
+    state
+  )
+}
+
+/** Orders a fetched catalog; a web client also follows the server's file order, else its row order. */
+export function orderFetchedCatalogRepos(
+  reconciledRepos: readonly Repo[],
+  catalog: Pick<FetchedRepoCatalog, 'repos' | 'canonicalProjectOrder'>,
+  fetchedHostId: ExecutionHostId,
+  state: Omit<RepoOrderState, 'baseRepoOrderIdentities' | 'canonicalProjectOrder'> &
+    Pick<AppState, 'canonicalProjectOrder'>
+): {
+  repos: readonly Repo[]
+  orderState: Pick<AppState, 'baseRepoOrderIdentities'> &
+    Partial<Pick<AppState, 'canonicalProjectOrder' | 'canonicalProjectOrderActive'>>
+} {
+  const web = isWebClientLocation()
+  const webCanonical =
+    web && catalog.canonicalProjectOrder !== undefined
+      ? normalizeCanonicalProjectOrder(catalog.canonicalProjectOrder)
+      : null
+  const effectiveCanonical = webCanonical ?? state.canonicalProjectOrder
+  const serverBaseHostId =
+    web && catalog.repos.length > 0 ? getRepoExecutionHostId(catalog.repos[0]!) : fetchedHostId
+  const baseRepos =
+    web && effectiveCanonical.length === 0
+      ? applyServerBaseOrderForHost(reconciledRepos, catalog.repos, serverBaseHostId)
+      : reconciledRepos
+  const { repos, baseRepoOrderIdentities } = overlayRepoOrder(baseRepos, {
+    repos: state.repos,
+    manualRepoOrder: state.manualRepoOrder,
+    canonicalProjectOrder: effectiveCanonical
+  })
+  return {
+    repos,
+    orderState: {
+      baseRepoOrderIdentities,
+      ...(webCanonical !== null &&
+      !canonicalProjectOrdersEqual(state.canonicalProjectOrder, webCanonical)
+        ? {
+            canonicalProjectOrder: webCanonical,
+            canonicalProjectOrderActive: webCanonical.length > 0
+          }
+        : {})
+    }
+  }
+}
+
+/** The file order a `repo.list` answer carries, if the server sent one. */
+export function listedCanonicalOrder(listing: object): {
+  canonicalProjectOrder?: readonly string[]
+} {
+  return 'canonicalProjectOrder' in listing && Array.isArray(listing.canonicalProjectOrder)
+    ? { canonicalProjectOrder: listing.canonicalProjectOrder }
+    : {}
 }

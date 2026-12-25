@@ -2,9 +2,9 @@ import type { z } from 'zod'
 import type { PluginCapabilityKind } from '../../../../shared/plugins/capabilities/plugin-capabilities'
 import type { PluginEventName } from '../../../../shared/plugins/manifest/plugin-manifest'
 import { workspaceChangedPayloadSchema } from '../../../../shared/plugins/events/plugin-events'
-import type {
+import {
   pluginActiveAgentSchema,
-  pluginWorkspaceContextSchema
+  type pluginWorkspaceContextSchema
 } from '../../../../shared/plugins/workers/plugin-host-api-workspace-context'
 
 export type PluginActiveAgent = z.output<typeof pluginActiveAgentSchema>
@@ -24,6 +24,14 @@ export type PluginActiveAgentResolution = {
 }
 
 type Context = z.output<typeof pluginWorkspaceContextSchema>
+
+/** `activeAgent` only when it fits its schema: a malformed optional field never costs the context. */
+export function validActiveAgent(activeAgent: PluginActiveAgent | null | undefined): {
+  activeAgent?: PluginActiveAgent | null
+} {
+  const parsed = pluginActiveAgentSchema.nullable().safeParse(activeAgent)
+  return activeAgent !== undefined && parsed.success ? { activeAgent: parsed.data } : {}
+}
 
 /**
  * Without `agent:read` a recipient still learns which surface is focused and its ids, but never

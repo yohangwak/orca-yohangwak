@@ -1,5 +1,5 @@
 import { filterRecord, omitStoredFields, withoutKey } from '../persistence/stored-record-fields'
-import { partitionPinnedTabOrder } from '../tab-groups/tab-order'
+import { canReplacePreviewContentType, partitionPinnedTabOrder } from '../tab-groups/tab-order'
 import { getNextTerminalOrdinal } from '../terminal-topology/terminal-tab-ordinal'
 import { layoutContainsLeafId } from '../terminal-topology/terminal-pane-tree'
 import { keptAfterEditorClose } from '../editor-tabs/workspace-layout-editor-tab-file'
@@ -14,7 +14,8 @@ import {
   placeNewTab,
   refuse,
   updateTab,
-  type Applied
+  type Applied,
+  type TabPlacement
 } from './workspace-layout-command-steps'
 import type {
   CommandOf,
@@ -25,6 +26,7 @@ import type {
 import {
   paneKeyOf,
   type LayoutClosedTab,
+  type LayoutContentTab,
   type LayoutTab,
   type LayoutTerminalTab,
   type WorkspaceLayout,
@@ -33,6 +35,7 @@ import {
 import { admitsInitialSurface } from './workspace-layout-initial-surface'
 import { adoptedLeaf, appliedHeldAdoption } from './workspace-layout-terminal-adoption'
 import { closeTabRefusal, removeTabFromWorkspace, withWorkspace } from './workspace-layout-removal'
+import { setupTabMayAutoClose } from './workspace-layout-setup-auto-close'
 
 type RefusedClose = NonNullable<LayoutCommandResult['refused']>[number]
 
@@ -169,16 +172,6 @@ export function closeTabs(
   )
 }
 
-/** A finished Setup closes only while it is one unpinned pane and the workspace keeps another tab. */
-function setupTabMayAutoClose(workspace: WorkspaceLayout, tab: LayoutTab): boolean {
-  return (
-    tab.kind === 'terminal' &&
-    !tab.isPinned &&
-    leafIdsOf(tab).length === 1 &&
-    workspace.tabs.some((other) => other.id !== tab.id)
-  )
-}
-
 function recordClosedTerminalTabs(
   model: WorkspaceLayoutModel,
   key: string,
@@ -258,4 +251,69 @@ export function setChatPane(
   })
 }
 
-export { placeContentTab, promotePreviewTab } from './workspace-layout-content-tab-placement'
+export function promotePreviewTab(
+  model: WorkspaceLayoutModel,
+  command: CommandOf<'promotePreviewTab'>
+): Applied {
+  const tab = findTab(model.workspaces[command.workspace]!, command.tabId)
+  if (!tab) {
+    return refuse('tab_not_found')
+  }
+  const promoted = { ...tab }
+  delete promoted.isPreview
+  return updateTab(model, command.workspace, promoted)
+}
+
+/** Place the new tab before closing its compatible preview so the group survives. A preview holding an unsaved draft (dirtyTabIds) is skipped for the next one, so a refused promotion does not pile previews up. */
+export function placeContentTab(
+  model: WorkspaceLayoutModel,
+  key: string,
+  tab: LayoutContentTab,
+  placement: TabPlacement & { dirtyTabIds?: string[] },
+  context: LayoutContext
+): { model: WorkspaceLayoutModel; refused: RefusedClose[] } {
+  const workspace = workspaceOrEmpty(model, key)
+  // A host's open names no group; a window's names one from main's own frame.
+  const group =
+    workspace.groups.find((entry) => entry.id === placement.groupId) ?? workspace.groups[0]
+  // A pinned preview awaits its promotion (a second round trip after the pin): never replace it.
+  const preview = tab.isPreview
+    ? workspace.tabs.find(
+        (entry) =>
+          entry.isPreview &&
+          !entry.isPinned &&
+          (!context.visibility || context.visibility.tab(entry)) &&
+          group?.tabOrder.includes(entry.id) &&
+          canReplacePreviewContentType(tab.kind, entry.kind) &&
+          !closeTabRefusal(workspace, entry, { dirtyTabIds: placement.dirtyTabIds })
+      )
+    : undefined
+  const placed = withWorkspace(
+    model,
+    key,
+    placeNewTab(
+      workspace,
+      key,
+      tab,
+      {
+        groupId: group?.id ?? placement.groupId,
+        afterTabId: placement.afterTabId,
+        index: placement.index
+      },
+      context,
+      preview?.id
+    )
+  )
+  if (!preview) {
+    return { model: placed, refused: [] }
+  }
+  const closing = closeTabs(placed, {
+    type: 'closeTabs',
+    workspace: key,
+    tabIds: [preview.id],
+    dirtyTabIds: placement.dirtyTabIds
+  })
+  return closing.ok
+    ? { model: closing.model, refused: closing.result.refused ?? [] }
+    : { model: placed, refused: [] }
+}
