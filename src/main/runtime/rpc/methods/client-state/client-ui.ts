@@ -11,7 +11,7 @@ import { isWorkspaceHostScope } from '../../../../../shared/orcad-migration/orca
 import { defineMethod, InvalidArgumentError } from '../../core'
 import { isPersonCaller } from '../orchestration/access/worker-approval-access'
 import { keepSessionPicksOnBot } from '../../../../bots/bot-session-option-picks'
-import { botsBlockedByTeam } from '../../../../bots/bot-team-policy'
+import { botsBlockedByTeam } from '../../../../bots/access/bot-team-policy'
 import { withoutSendCheckedEffortPicks } from '../../../../native-chat/agent-session-wire/options/send-checked-effort-picks'
 import { isHostOwnPhone } from '../../callers/host-own-phone'
 import {
@@ -211,7 +211,7 @@ export const CLIENT_UI_METHODS = [
       } as Partial<PersistedUIState>
       const persisted =
         updates.trustedOrcaHooks !== undefined
-          ? await context.runtime.updateUIStateWithHookTrust(updates)
+          ? await context.runtime.clientUi.updateWithHookTrust(updates)
           : context.runtime.updateUIState(updates)
       return { ui: uiForCaller(persisted, context) }
     }

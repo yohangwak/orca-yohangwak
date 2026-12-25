@@ -6,7 +6,7 @@ import type { PersistedUIState } from '../../../../../shared/orca-profiles/persi
 import { PAIRED_DESKTOP_ONLY_HOST_SETTING_KEYS } from '../../../../../shared/settings/host-owned-settings'
 import type { SettingsUpdate } from '../../../../../shared/rpc-contract/client-ui/client-settings-params'
 import type { UiMutateOrcaHookTrustParams } from '../../../../../shared/rpc-contract/client-ui/client-ui-hook-trust-params'
-import { assertTeamAllowsBots, botsBlockedByTeam } from '../../../../bots/bot-team-policy'
+import { assertTeamAllowsBots, botsBlockedByTeam } from '../../../../bots/access/bot-team-policy'
 import { omitChatNamingForNonDesktopCaller } from '../../../client/settings/runtime-client-settings-shape'
 import { isHostOwnPhone } from '../../callers/host-own-phone'
 import { isAgentRpcCaller } from '../../callers/rpc-caller-identity'
@@ -84,6 +84,6 @@ export async function handleUiMutateOrcaHookTrust(
   if (context.plugin || !isPersonCaller(context)) {
     throw new InvalidArgumentError('Only a person can change orca.yaml hook trust.')
   }
-  const persisted = await context.runtime.mutateOrcaHookTrust(params)
+  const persisted = await context.runtime.clientUi.mutateHookTrust(params)
   return { ui: uiForCaller(persisted, context) }
 }
