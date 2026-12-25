@@ -6,7 +6,8 @@ set -euo pipefail
 # sign & verify it, install or stage locally, and optionally deploy to Mac-Office/MacBook
 # and push a release tag to yohangwak/orca-yohangwak (triggering Windows + macOS CI releases).
 
-export PATH="/opt/homebrew/bin:/opt/homebrew/opt/node@24/bin:/Users/yohan/Library/pnpm:/Users/yohan/.local/bin:$PATH"
+# rustup first: Homebrew's own cargo ignores the version pinned in native/rust-toolchain.toml.
+export PATH="/opt/homebrew/opt/rustup/bin:/opt/homebrew/bin:/opt/homebrew/opt/node@24/bin:/Users/yohan/Library/pnpm:/Users/yohan/.local/bin:$PATH"
 export TMPDIR="/private/tmp"
 export PYTHONDONTWRITEBYTECODE=1
 export ORCA_BACKGROUND_LAUNCH=1
@@ -575,6 +576,14 @@ elif [[ "$VERIFY_ONLY" -ne 1 && "$USE_READY" -ne 1 ]]; then
   echo "==> Syncing workspace dependencies..."
   pnpm install --frozen-lockfile
   pnpm -C mobile install --frozen-lockfile
+
+  if [[ -f native/rust-toolchain.toml ]]; then
+    echo "==> Installing the Rust version this release pins..."
+    if ! (cd native && rustup toolchain install && cargo --version); then
+      echo "ERROR: could not install the pinned Rust version (needs: brew install rustup)." >&2
+      exit 1
+    fi
+  fi
 
   echo "==> Building desktop + mobile-web + native..."
   BUILD_ERR_LOG="$(mktemp "${TMPDIR:-/tmp}/my-orca-build-desktop.XXXXXX")"
