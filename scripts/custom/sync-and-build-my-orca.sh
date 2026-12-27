@@ -763,25 +763,9 @@ if [[ ! -d "$MOBILE_ASSETS_DIR" ]]; then
   echo "ERROR: Packaged mobile-web assets missing at $MOBILE_ASSETS_DIR" >&2
   exit 1
 fi
-MOBILE_VERIFY_OUT="$(node -e '
-const fs = require("node:fs");
-const path = require("node:path");
-const zlib = require("node:zlib");
-const dir = process.argv[1];
-const files = fs.readdirSync(dir);
-let hitRpc = 0;
-let hitBar = 0;
-for (const name of files) {
-  if (!name.endsWith(".js") && !name.endsWith(".js.br")) continue;
-  const raw = fs.readFileSync(path.join(dir, name));
-  const text = name.endsWith(".br") ? zlib.brotliDecompressSync(raw).toString("utf8") : raw.toString("utf8");
-  if (text.includes("settings.getQuickPrompts")) hitRpc++;
-  if (text.includes("native-chat-quick-prompts-bar")) hitBar++;
-}
-console.log(`${files.length} ${hitRpc} ${hitBar}`);
-if (hitRpc < 1 || hitBar < 1) process.exit(1);
-' "$MOBILE_ASSETS_DIR")"
-read -r ASSET_COUNT HIT_RPC HIT_BAR <<<"$MOBILE_VERIFY_OUT"
+if ! ASSET_COUNT="$(node "${SCRIPT_DIR}/check-app-features.mjs" "$VERIFY_APP")"; then
+  exit 1
+fi
 
 if [[ "$BUILT_NEXT" -eq 1 ]]; then
   # An older app may be waiting for the restart button; it stays installable until this one has passed.
@@ -816,7 +800,7 @@ echo "DONE: ${VERIFY_APP}"
 echo "  Version:      ${INSTALLED_VER}"
 echo "  Bundle ID:    ${INSTALLED_ID} (Display: ${INSTALLED_DISPLAY})"
 echo "  Signature:    strict valid + designated => identifier \"com.stablyai.orca\""
-echo "  Mobile Web:   ${ASSET_COUNT} assets (hitRpc=${HIT_RPC}, hitBar=${HIT_BAR})"
+echo "  Features:     all found in the finished app (${ASSET_COUNT} phone scripts)"
 if [[ "$STAGE_ONLY" -eq 1 ]]; then
   echo "  Next step:    Quit Orca Custom (Cmd+Q), then run: update-orca-custom --install-staged && open -a \"Orca Custom\""
 fi
