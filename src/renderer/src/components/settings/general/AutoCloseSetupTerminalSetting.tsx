@@ -2,7 +2,7 @@ import type React from 'react'
 import type { GlobalSettings } from '../../../../../shared/settings/global-settings-types'
 import { useTranslate } from '@/i18n/use-translate'
 import { SettingsSwitchRow } from '../form-controls/SettingsFormControls'
-import type { SettingsHostScope } from '../host-scope/settings-host-scope'
+import type { SettingsHostScope } from '@/runtime/hosts/selection/settings-host-scope'
 import {
   getHostSettingUnsupportedNote,
   getHostSettingUpdateFailedMessage,

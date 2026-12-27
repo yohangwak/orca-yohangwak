@@ -46,25 +46,44 @@ function snapshotFrame(title: string): RuntimeRpcResponse<unknown> {
 }
 
 function remoteLayouts(): RemoteLayoutSnapshotPersistence {
-  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the persistence reads only `state`; the save paths stay idle because every frame here is a `later` write.
-  const runtime = { state: {}, dirtyProfileStateDomains: new Set<string>() } as never
-  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: scheduling is only touched by `now` saves, which these tests never trigger.
-  return new RemoteLayoutSnapshotPersistence(runtime, {} as never)
+  const dirtyDomains = new Set<string>()
+  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the persistence reads only `state`, `admission`, and `changes`.
+  const runtime = {
+    state: {},
+    admission: { isFinalizing: false, writesFrozen: false, isClosed: false },
+    changes: {
+      dirtyDomains,
+      markDomains: (...domains: string[]) => {
+        for (const domain of domains) {
+          dirtyDomains.add(domain)
+        }
+      },
+      recordEdit: () => {}
+    }
+  } as never
+  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: only `scheduleSave` is touched by coalesced saves.
+  return new RemoteLayoutSnapshotPersistence(runtime, { scheduleSave: () => {} } as never)
 }
 
 function pairedRuntime(layouts: RemoteLayoutSnapshotPersistence, hostId: () => ExecutionHostId) {
   return {
-    resolveActiveWorktreeContext: async () => ({
-      worktreeId: 'wt',
-      path: '/p',
-      branch: '',
-      displayName: 'wt',
-      executionHostId: hostId()
-    }),
+    parts: {
+      workers: {
+        resolveActiveWorktreeContext: async () => ({
+          worktreeId: 'wt',
+          path: '/p',
+          branch: '',
+          displayName: 'wt',
+          executionHostId: hostId()
+        })
+      },
+      crew: {
+        listAgentTasksByPaneKey: () => ({})
+      }
+    },
     listTerminals: async () => ({ terminals: [] }),
     sendTerminal: async () => ({ accepted: false }),
     dispatchPluginNotification: async () => ({ delivered: false }),
-    listAgentTasksByPaneKey: () => ({}),
     requireStore: () => ({ getSettings: () => ({}) }),
     mobileSessionTabsByWorktree: new Map(),
     readRemoteLayoutWorkspace: (environmentId: string, worktreeId: string) =>
@@ -184,17 +203,23 @@ describe('workspace.changed tabs', () => {
     }) => void = () => {}
     const delegate = pluginRuntimeDelegate(
       {
-        resolveActiveWorktreeContext: () => {
-          const read = reads.shift()
-          if (!read) {
-            throw new Error('unexpected read')
+        parts: {
+          workers: {
+            resolveActiveWorktreeContext: () => {
+              const read = reads.shift()
+              if (!read) {
+                throw new Error('unexpected read')
+              }
+              return read()
+            }
+          },
+          crew: {
+            listAgentTasksByPaneKey: () => ({})
           }
-          return read()
         },
         listTerminals: async () => ({ terminals: [] }),
         sendTerminal: async () => ({ accepted: false }),
         dispatchPluginNotification: async () => ({ delivered: false }),
-        listAgentTasksByPaneKey: () => ({}),
         requireStore: () => ({ getSettings: () => ({}) }),
         mobileSessionTabsByWorktree: {
           get: () => ({

@@ -38,6 +38,7 @@ export class CustomSafeUpdaterSetup extends UpdaterSetup {
   private customAssetUrl: string | null = null
   private customAssetName: string | null = null
   private preparedRemoteInstall: PreparedCustomInstall | null = null
+  private customBeforeQuitCleanup: (() => void | Promise<void>) | null = null
   private customInitialTimer: ReturnType<typeof setTimeout> | null = null
   private customIntervalTimer: ReturnType<typeof setInterval> | null = null
 
@@ -54,7 +55,7 @@ export class CustomSafeUpdaterSetup extends UpdaterSetup {
 
   private armCustomBackgroundChecks(): void {
     this.clearCustomTimers()
-    if (!this.areBackgroundUpdateChecksEnabled()) {
+    if (!this.updater.settings.areBackgroundChecksEnabled()) {
       return
     }
     this.customInitialTimer = setTimeout(() => {
@@ -72,7 +73,7 @@ export class CustomSafeUpdaterSetup extends UpdaterSetup {
     }
     this.customCheckInFlight = true
     if (userInitiated) {
-      this.sendStatus({ state: 'checking', userInitiated: true }, { force: true })
+      this.updater.status.send({ state: 'checking', userInitiated: true }, { force: true })
     }
     try {
       const hasBuilder = getLocalBuilderScriptPath() !== null
@@ -83,7 +84,7 @@ export class CustomSafeUpdaterSetup extends UpdaterSetup {
         this.customReleaseUrl = result.releaseUrl || CUSTOM_RELEASES_PAGE
         this.customAssetUrl = result.assetUrl ?? null
         this.customAssetName = result.assetName ?? null
-        this.sendStatus(
+        this.updater.status.send(
           {
             state: 'available',
             version: result.version,
@@ -93,12 +94,12 @@ export class CustomSafeUpdaterSetup extends UpdaterSetup {
           { force: true }
         )
       } else if (userInitiated) {
-        this.sendStatus({ state: 'not-available', userInitiated: true }, { force: true })
+        this.updater.status.send({ state: 'not-available', userInitiated: true }, { force: true })
       }
     } catch (err) {
       if (userInitiated) {
         const detail = err instanceof Error ? err.message : String(err)
-        this.sendStatus(
+        this.updater.status.send(
           {
             state: 'error',
             message: `커스텀 업데이트 확인 실패: ${detail}`,
@@ -118,10 +119,11 @@ export class CustomSafeUpdaterSetup extends UpdaterSetup {
       super.setupAutoUpdater(mainWindow, opts)
       return
     }
-    this.getMainWindow = opts?.getMainWindow ?? (mainWindow ? () => mainWindow : this.getMainWindow)
-    this.onBeforeQuitCleanup = opts?.onBeforeQuit ?? null
-    this.getAutomaticUpdateMode = opts?.getAutomaticUpdateMode ?? null
-    this.getAutomaticUpdates = opts?.getAutomaticUpdates ?? null
+    this.updater.status.connectWindow(
+      opts?.getMainWindow ?? (mainWindow ? () => mainWindow : this.updater.status.getMainWindow)
+    )
+    this.updater.settings.connect(opts ?? {})
+    this.customBeforeQuitCleanup = opts?.onBeforeQuit ?? null
     this.armCustomBackgroundChecks()
   }
 
@@ -177,12 +179,12 @@ export class CustomSafeUpdaterSetup extends UpdaterSetup {
 
   private emitDownloading(percent: number, version: string, detail?: string): void {
     const status: UpdateStatus = { state: 'downloading', percent, version, detail }
-    this.sendStatus(status, { force: true })
+    this.updater.status.send(status, { force: true })
   }
 
   private emitDownloaded(version: string): void {
     this.customStagedReady = true
-    this.sendStatus(
+    this.updater.status.send(
       {
         state: 'downloaded',
         version,
@@ -195,7 +197,7 @@ export class CustomSafeUpdaterSetup extends UpdaterSetup {
   }
 
   private emitDownloadError(message: string, version: string): void {
-    this.sendStatus(
+    this.updater.status.send(
       {
         state: 'error',
         message,
@@ -258,7 +260,7 @@ export class CustomSafeUpdaterSetup extends UpdaterSetup {
     if (!isCustomLocalBuild()) {
       return super.quitAndInstall(trigger, isCurrentTeamRestart)
     }
-    if (this.quittingForUpdate) {
+    if (this.updater.handoff.isQuittingForUpdate) {
       return { accepted: true, deferred: true }
     }
     if (!this.customStagedReady) {
@@ -269,12 +271,12 @@ export class CustomSafeUpdaterSetup extends UpdaterSetup {
       if (!this.preparedRemoteInstall) {
         return { accepted: false, reason: 'unsupported-install' }
       }
-      this.quittingForUpdate = true
-      launchPreparedCustomInstall(this.preparedRemoteInstall, this.onBeforeQuitCleanup)
+      this.updater.handoff.begin()
+      launchPreparedCustomInstall(this.preparedRemoteInstall, this.customBeforeQuitCleanup)
       return { accepted: true }
     }
-    this.quittingForUpdate = true
-    launchLocalBuilderSwap(builderScript, this.onBeforeQuitCleanup)
+    this.updater.handoff.begin()
+    launchLocalBuilderSwap(builderScript, this.customBeforeQuitCleanup)
     return { accepted: true }
   }
 }

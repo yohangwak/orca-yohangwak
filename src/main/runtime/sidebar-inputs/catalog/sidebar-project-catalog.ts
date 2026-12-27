@@ -19,6 +19,7 @@ export type SidebarProjectCatalogStore = Pick<
   | 'getProjects'
   | 'getProjectGroups'
   | 'getProjectGroup'
+  | 'getFolderWorkspace'
   | 'getFolderWorkspaces'
   | 'getSshTargets'
   | 'getProjectHostSetups'

@@ -3,7 +3,7 @@ import {
   LOCAL_EXECUTION_HOST_ID,
   toRuntimeExecutionHostId
 } from '../../../shared/execution-host/execution-host'
-import { OrcaRuntimeWithAgentQuestions } from './orca-runtime-agent-questions'
+import type { RuntimeStore } from './runtime-store-contract'
 
 /** Which workspace's tab list changed: `null` means any workspace of that host. A local or SSH
  *  workspace is on the local host. */
@@ -12,17 +12,21 @@ export type WorkspaceTabsChangedListener = (change: WorkspaceTabsChange) => void
 
 /** Lets in-process readers (the plugin host) learn that a workspace's tab list changed, without
  *  joining the paired-client delivery that every subscriber to `onMobileSessionTabsChanged` costs. */
-export abstract class OrcaRuntimeWithWorkspaceTabObservers extends OrcaRuntimeWithAgentQuestions {
-  private readonly workspaceTabsChangedListeners = new Set<WorkspaceTabsChangedListener>()
+export class WorkspaceTabObservers {
+  private readonly listeners = new Set<WorkspaceTabsChangedListener>()
 
-  onWorkspaceTabsChanged(listener: WorkspaceTabsChangedListener): () => void {
-    this.workspaceTabsChangedListeners.add(listener)
+  constructor(private readonly getStore: () => RuntimeStore | null) {}
+
+  subscribe(listener: WorkspaceTabsChangedListener): () => void {
+    this.listeners.add(listener)
     // A paired server's layout changes in memory as its frames arrive, with or without a save.
-    const stopRemote = this.store?.onRemoteLayoutSnapshotChanged?.((environmentId, worktreeId) =>
-      listener({ executionHostId: toRuntimeExecutionHostId(environmentId), worktreeId })
-    )
+    const stopRemote =
+      this.getStore()?.parts.remoteLayoutSnapshots?.onRemoteLayoutSnapshotChanged?.(
+        (environmentId, worktreeId) =>
+          listener({ executionHostId: toRuntimeExecutionHostId(environmentId), worktreeId })
+      )
     return () => {
-      this.workspaceTabsChangedListeners.delete(listener)
+      this.listeners.delete(listener)
       stopRemote?.()
     }
   }
@@ -32,59 +36,19 @@ export abstract class OrcaRuntimeWithWorkspaceTabObservers extends OrcaRuntimeWi
     environmentId: string,
     worktreeId: string
   ): RemoteLayoutSnapshotWorkspace | undefined {
-    return this.store?.getRemoteLayoutSnapshotWorkspace?.(environmentId, worktreeId)
+    return this.getStore()?.parts.remoteLayoutSnapshots?.getRemoteLayoutSnapshotWorkspace?.(
+      environmentId,
+      worktreeId
+    )
   }
 
-  private notifyWorkspaceTabsChanged(worktreeId: string | null): void {
-    for (const listener of this.workspaceTabsChangedListeners) {
+  notifyLocal(worktreeId: string | null): void {
+    for (const listener of this.listeners) {
       try {
         listener({ executionHostId: LOCAL_EXECUTION_HOST_ID, worktreeId })
       } catch {
         // One observer's failure must not stop publication or the others.
       }
-    }
-  }
-
-  protected override notifyMobileSessionTabsChangedNow(
-    worktreeId: string,
-    changeSequence: number
-  ): void {
-    super.notifyMobileSessionTabsChangedNow(worktreeId, changeSequence)
-    this.notifyWorkspaceTabsChanged(worktreeId)
-  }
-
-  protected override notifyMobileSessionTabSnapshots(): void {
-    super.notifyMobileSessionTabSnapshots()
-    this.notifyWorkspaceTabsChanged(null)
-  }
-
-  protected override notifyMobileSessionTabsRemoved(worktreeId: string): void {
-    super.notifyMobileSessionTabsRemoved(worktreeId)
-    this.notifyWorkspaceTabsChanged(worktreeId)
-  }
-
-  protected override emitAbsorbedMobileSessionAliases(
-    absorbedAliases: ReadonlyMap<string, readonly string[]>,
-    changedWorktrees: Set<string>
-  ): void {
-    super.emitAbsorbedMobileSessionAliases(absorbedAliases, changedWorktrees)
-    for (const worktreeId of absorbedAliases.keys()) {
-      this.notifyWorkspaceTabsChanged(worktreeId)
-    }
-  }
-
-  protected override emitChangedMobileSessionTabWorktrees(
-    worktreeIds: Iterable<string>,
-    delivery?: 'reconciliation',
-    desktopChatOnly?: boolean
-  ): void {
-    super.emitChangedMobileSessionTabWorktrees(worktreeIds, delivery, desktopChatOnly)
-    // Version-only desktop chat repairs do not change the tab list.
-    if (delivery === 'reconciliation' && desktopChatOnly) {
-      return
-    }
-    for (const worktreeId of worktreeIds) {
-      this.notifyWorkspaceTabsChanged(worktreeId)
     }
   }
 }

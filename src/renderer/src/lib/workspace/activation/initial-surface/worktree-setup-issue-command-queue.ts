@@ -43,6 +43,7 @@ export function queueSetupAndIssueCommands(
       ...(setup.cwd ? { startupCwd: setup.cwd } : {}),
       pendingStartup: setupCommand
     })
+    opts?.onSetupTabCreated?.(setupTab.id)
     // createTab auto-activates; restore primary focus while Setup runs in background.
     if (opts?.activateCreatedTabs !== false && terminalTabId) {
       store.setActiveTab(terminalTabId)

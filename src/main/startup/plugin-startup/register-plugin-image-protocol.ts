@@ -90,7 +90,10 @@ export function bindMainProcessPluginRuntimeAndEvents(input: {
     {
       getWorkspaceSession: (hostId) => store.getWorkspaceSession(hostId),
       getRemoteLayoutSnapshotWorkspace: (environmentId, worktreeId) =>
-        store.getRemoteLayoutSnapshotWorkspace(environmentId, worktreeId)
+        store.parts.remoteLayoutSnapshots.getRemoteLayoutSnapshotWorkspace(
+          environmentId,
+          worktreeId
+        )
     },
     registerRollback
   )
@@ -126,13 +129,14 @@ export function bindMainProcessPluginRuntimeAndEvents(input: {
         (notify) => runtime.onActiveSessionTabChanged((worktreeId) => notify({ worktreeId })),
         (notify) => watchPluginHookRows(agentHookServer, notify),
         (notify) =>
-          store.onRemoteLayoutSnapshotChanged((environmentId, worktreeId) =>
-            notify({ environmentId, ...(worktreeId ? { worktreeId } : {}) })
+          store.parts.remoteLayoutSnapshots.onRemoteLayoutSnapshotChanged(
+            (environmentId, worktreeId) =>
+              notify({ environmentId, ...(worktreeId ? { worktreeId } : {}) })
           ),
         watchPluginChatRecords
       ]
     })
   )
-  registerRollback(runtime.onWorktreeLifecycle(emitPluginWorktreeLifecycle))
+  registerRollback(runtime.parts.events.onWorktreeLifecycle(emitPluginWorktreeLifecycle))
   bindDesktopPluginNotices(pluginService, store)
 }

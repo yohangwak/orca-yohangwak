@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
-import type { MobileSessionController } from '../../use-mobile-session-controller'
+import type { MobileSessionGroups } from '../../mobile-session-groups'
 import type { RpcClient } from '../../../transport/rpc/rpc-client-contract'
 import type { ConnectionState } from '../../../transport/connection/connection-state'
 import {
@@ -22,14 +22,8 @@ const MobileQuickPromptsContext = createContext<MobileQuickPromptsContextValue |
 const snapshotCache = new WeakMap<RpcClient, MobileQuickPromptsSnapshot>()
 
 export type MobileQuickPromptsController = Pick<
-  MobileSessionController,
-  | 'client'
-  | 'connState'
-  | 'pairedHostClient'
-  | 'showToast'
-  | 'worktreeBranch'
-  | 'worktreeName'
-  | 'worktreeRepo'
+  MobileSessionGroups,
+  'connection' | 'workspace' | 'feedback'
 >
 
 export function MobileNativeChatQuickPromptsProvider({
@@ -39,23 +33,23 @@ export function MobileNativeChatQuickPromptsProvider({
   controller: MobileQuickPromptsController
   children: ReactNode
 }): React.JSX.Element {
-  const client = controller.pairedHostClient ?? controller.client
+  const client = controller.connection.pairedHostClient ?? controller.connection.client
   const value = useMemo<MobileQuickPromptsContextValue>(
     () => ({
       client,
-      connState: controller.connState,
-      projectName: controller.worktreeRepo,
-      workspaceName: controller.worktreeName,
-      branch: controller.worktreeBranch,
-      onToast: controller.showToast
+      connState: controller.connection.connState,
+      projectName: controller.workspace.worktreeRepo,
+      workspaceName: controller.workspace.worktreeName,
+      branch: controller.workspace.worktreeBranch,
+      onToast: controller.feedback.showToast
     }),
     [
       client,
-      controller.connState,
-      controller.worktreeRepo,
-      controller.worktreeName,
-      controller.worktreeBranch,
-      controller.showToast
+      controller.connection.connState,
+      controller.workspace.worktreeRepo,
+      controller.workspace.worktreeName,
+      controller.workspace.worktreeBranch,
+      controller.feedback.showToast
     ]
   )
   return (

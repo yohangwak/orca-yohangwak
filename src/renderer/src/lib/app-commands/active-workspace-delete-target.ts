@@ -8,7 +8,7 @@ import { getDeleteStateForWorktreeHost } from '@/store/slices/worktrees/teardown
 import { readBots } from '@/lib/bot-catalog-snapshot'
 import { readBotGroups } from '@/lib/bot-group-catalog-snapshot'
 import { hasVisibleOverlay } from '@/lib/overlay-interaction/visible-overlay'
-import { resolveQualifiedIndexedFolderWorkspace } from '@/store/folder-workspaces/folder-workspace-record-index'
+import { resolveQualifiedIndexedFolderWorkspace } from '@/store/workspaces/catalog/folder-workspace-record-index'
 import { useAppStore } from '@/store/index'
 import { repoMatchesHostIdentity } from '@/store/repos/repo-host-identity'
 import { getIndexedReposById } from '@/store/repos/repository-catalog-index'

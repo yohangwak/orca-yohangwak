@@ -217,27 +217,31 @@ describe('setup completion after early auto-close', () => {
   const runtime = (exitCode: number) =>
     // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: setup monitoring reads only these two methods.
     ({
-      waitForSetupTerminalCompletion: async () => ({ exitCode }),
+      parts: {
+        workspaceCreation: {
+          waitForSetupTerminalCompletion: async () => ({ exitCode })
+        }
+      },
       notifyMessageArrived: () => {}
     }) as unknown as OrcaRuntimeService
 
   it('records a succeeded setup whose tab already auto-closed from the receipt handle', async () => {
     const currentDb = new OrchestrationDb(':memory:')
     db = currentDb
-    const runId = currentDb.createRun({
+    const runId = currentDb.runs.createRun({
       objective: 'setup',
       coordinatorHandle: null,
       coordinatorPaneKey: null
     }).id
-    const task = currentDb.createTask({ runId, spec: 'work' })
-    const { dispatch } = currentDb.createStartingWorkerDispatch({
+    const task = currentDb.tasks.createTask({ runId, spec: 'work' })
+    const { dispatch } = currentDb.workerStarts.createStartingWorkerDispatch({
       creator: { kind: 'session', orcaSessionId: createOrcaSessionId(randomUUID) },
       maxDepth: Number.MAX_SAFE_INTEGER,
       taskId: task.id,
       startOptions: {},
       chatLineage: false
     })
-    currentDb.prepareStartingWorkerAuthority({
+    currentDb.workerAuthority.prepareStartingWorkerAuthority({
       dispatchId: dispatch.id,
       handle: 'term_agent',
       paneKey: 'tab_agent:leaf-agent',
@@ -257,7 +261,9 @@ describe('setup completion after early auto-close', () => {
       effects: [{ kind: 'setup', action: 'run', state: 'running', terminalId: 'term_setup' }]
     })
     await vi.waitFor(() =>
-      expect(currentDb.getWorkerDispatch(dispatch.id)?.setup_state).toBe('succeeded')
+      expect(currentDb.workerDispatches.getWorkerDispatch(dispatch.id)?.setup_state).toBe(
+        'succeeded'
+      )
     )
   })
 
@@ -265,7 +271,7 @@ describe('setup completion after early auto-close', () => {
     const currentDb = new OrchestrationDb(':memory:')
     db = currentDb
     const dispatchId = 'ctx_remote_early_close'
-    currentDb.createRemoteDispatchAttachment({
+    currentDb.remoteAttachments.createRemoteDispatchAttachment({
       runId: 'run-home',
       dispatchId,
       taskId: 'task_remote_early_close',
@@ -298,7 +304,9 @@ describe('setup completion after early auto-close', () => {
       effects: fedEffects
     })
     await vi.waitFor(() =>
-      expect(currentDb.getRemoteDispatchAttachment(dispatchId)?.setup_state).toBe('succeeded')
+      expect(currentDb.remoteAttachments.getRemoteDispatchAttachment(dispatchId)?.setup_state).toBe(
+        'succeeded'
+      )
     )
   })
 })

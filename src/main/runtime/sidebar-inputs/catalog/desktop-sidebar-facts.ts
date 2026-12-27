@@ -31,6 +31,7 @@ export type DesktopSidebarFactSources = {
     | 'getProjectGroups'
     | 'getProjectGroup'
     | 'getProjectHostSetups'
+    | 'getFolderWorkspace'
     | 'getFolderWorkspaces'
     | 'getSshTargets'
     | 'getAllWorktreeMeta'

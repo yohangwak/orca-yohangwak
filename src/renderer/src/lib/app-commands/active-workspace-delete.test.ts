@@ -17,7 +17,10 @@ import type { FolderWorkspace } from '../../../../shared/folder-workspaces/folde
 import type { Bot } from '../../../../shared/bot-types'
 import { publishBots } from '@/lib/bot-catalog-snapshot'
 import { resolveActiveWorkspaceDeleteIntent } from './active-workspace-delete-target'
-import { createAppCommandHandlers, type AppShortcutState } from './app-command-handlers'
+import {
+  createAppCommandHandlers,
+  type AppShortcutState
+} from '@/app-shell/app-commands/app-command-handlers'
 
 const initial = useAppStore.getState()
 
