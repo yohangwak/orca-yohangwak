@@ -338,7 +338,7 @@ verify_merge_tree() {
   local lint_files=() desktop_tests=() mobile_tests=()
   while IFS= read -r f; do
     [[ -n "$f" && -f "$f" ]] && lint_files+=("$f")
-  done < <(git diff --cached --name-only --diff-filter=ACMR HEAD -- '*.ts' '*.tsx' '*.mts' '*.cts' '*.js' '*.mjs' '*.cjs' || true)
+  done < <(git diff --cached --name-only --diff-filter=ACMR "$MERGE_TARGET" -- '*.ts' '*.tsx' '*.mts' '*.cts' '*.js' '*.mjs' '*.cjs' || true)
   while IFS= read -r f; do
     case "$f" in
       mobile/*) mobile_tests+=("${f#mobile/}") ;;
@@ -351,7 +351,7 @@ verify_merge_tree() {
   pnpm run typecheck >"$dir/typecheck" 2>&1 & pids+=($!)
   pnpm -C mobile typecheck >"$dir/mobile" 2>&1 & pids+=($!)
   pnpm run verify:rpc-params-catalog >"$dir/rpc" 2>&1 & pids+=($!)
-  { [[ "${#lint_files[@]}" -eq 0 ]] || pnpm exec oxlint "${lint_files[@]}"; } >"$dir/lint" 2>&1 & pids+=($!)
+  { [[ "${#lint_files[@]}" -eq 0 ]] || printf '%s\0' "${lint_files[@]}" | xargs -0 -n 1000 pnpm exec oxlint; } >"$dir/lint" 2>&1 & pids+=($!)
   { [[ "${#desktop_tests[@]}" -gt 0 ]] && pnpm test "${desktop_tests[@]}" --maxWorkers=4; } >"$dir/tests" 2>&1 & pids+=($!)
   { [[ "${#mobile_tests[@]}" -gt 0 ]] && pnpm -C mobile test "${mobile_tests[@]}"; } >"$dir/mobile-tests" 2>&1 & pids+=($!)
   local i
