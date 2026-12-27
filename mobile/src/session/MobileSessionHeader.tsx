@@ -41,6 +41,7 @@ export type MobileSessionHeaderController = Pick<
   | 'worktreeId'
   | 'forceReconnectHost'
   | 'worktreeName'
+  | 'worktreeRepo'
   | 'setHeaderMoreActionsTarget'
   | 'requestLeaveSession'
   | 'showConnectionRetry'
@@ -85,6 +86,7 @@ export function MobileSessionHeader({
     worktreeId,
     forceReconnectHost,
     worktreeName,
+    worktreeRepo,
     setHeaderMoreActionsTarget,
     requestLeaveSession,
     showConnectionRetry,
@@ -146,7 +148,13 @@ export function MobileSessionHeader({
     ? routeBot.bot.name
     : worktreeName || t('session.header.terminalTitle', 'Terminal')
   // A bot's place line says how it's doing (Paused, Working…), as its header always has.
-  const place = routeBot && botStatus ? `${routeBot.bot.name} · ${botStatus.line}` : workspace
+  const project = !routeBot && worktreeRepo !== workspace ? worktreeRepo : null
+  const place =
+    routeBot && botStatus
+      ? `${routeBot.bot.name} · ${botStatus.line}`
+      : project
+        ? `${project} · ${workspace}`
+        : workspace
   const leading = (
     <>
       {revealSidebar ? (
