@@ -36,10 +36,14 @@ export function runLocalBuilderBuild(opts: {
   let lastStderrLine = ''
   opts.onProgress(stage)
 
-  const child = spawn(opts.builderScript, ['--ai-resolve', '--stage-only', '--deploy-all'], {
-    env: { ...process.env, ORCA_BACKGROUND_LAUNCH: '1' },
-    stdio: ['ignore', 'pipe', 'pipe']
-  })
+  const child = spawn(
+    opts.builderScript,
+    ['--ai-resolve', '--stage-only', '--deploy-all', '--use-prepared'],
+    {
+      env: { ...process.env, ORCA_BACKGROUND_LAUNCH: '1' },
+      stdio: ['ignore', 'pipe', 'pipe']
+    }
+  )
   const onLine = (line: string, isErr: boolean): void => {
     if (line.startsWith('ERROR:')) {
       fatalLine = line

@@ -1,4 +1,4 @@
-import { existsSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, join, win32 as win32Path } from 'node:path'
 
@@ -215,6 +215,33 @@ function getLocalExecutableMtimeMs(): number | null {
     return statSync(process.execPath).mtimeMs
   } catch {
     return null
+  }
+}
+
+const PREPARED_BUILD_FILE = join(homedir(), '.local', 'share', 'orca-custom', 'ready')
+
+/** The build the hourly job finished and checked (`v1.4.324 <sha>`), when it is not what runs now. */
+export function findPreparedCustomBuild(
+  currentVersion: string,
+  readyFile = PREPARED_BUILD_FILE
+): CustomReleaseCheck {
+  const [tag, sha] = existsSync(readyFile)
+    ? readFileSync(readyFile, 'utf8').trim().split(/\s+/)
+    : []
+  const readyCore = tag ? parseSemverCore(tag) : null
+  const currentCore = parseSemverCore(currentVersion)
+  if (!tag || !sha || !readyCore || !currentCore) {
+    return { available: false }
+  }
+  const order = compareSemverCore(readyCore, currentCore)
+  const runningSha = parseCustomSha(currentVersion)
+  if (order < 0 || (order === 0 && (!runningSha || sha.startsWith(runningSha)))) {
+    return { available: false }
+  }
+  return {
+    available: true,
+    version: tag.replace(/^v/, ''),
+    releaseUrl: `https://github.com/stablyai/orca/releases/tag/${tag}`
   }
 }
 
