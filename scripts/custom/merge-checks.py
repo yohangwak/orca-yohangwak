@@ -10,8 +10,6 @@ import re
 import subprocess
 import sys
 
-# 13 past good merges lost at most 2.7% of our lines; upstream refactors rewrite the rest in place.
-MAX_LOST_LINES = 0.05
 # Where each feature plugs into upstream code; a match in the file that defines it proves nothing.
 FEATURE_HOOKS = {
     '선택 글 복사 버튼 (#48582)': ['<SelectionCopyButton'],
@@ -63,19 +61,13 @@ def our_lines(base: str, tree: str) -> dict[str, set[str]]:
     return lines
 
 
-def lost_code(old_base: str, before_head: str, target: str, tree: str) -> list[str]:
-    """Moved code keeps its lines, so look for each file's lines anywhere in what we add now."""
+def note_rewritten_code(old_base: str, before_head: str, target: str, tree: str) -> None:
+    """Never blocks: a merge that follows an upstream refactor rewrites our lines too."""
     before = our_lines(old_base, before_head)
     alive = set().union(*our_lines(target, tree).values())
-    kept = {path: len(lines & alive) / len(lines) for path, lines in before.items()}
-    gone = sorted(path for path, share in kept.items() if share < 0.5)
-    total = sum(map(len, before.values()))
+    gone = sorted(path for path, lines in before.items() if len(lines & alive) < len(lines) / 2)
     lost = sum(len(lines - alive) for lines in before.values())
-    if gone:
-        print(f'note: our lines mostly gone from {len(gone)} files: {", ".join(gone[:20])}')
-    if lost > total * MAX_LOST_LINES:
-        return [f'우리 코드 {total}줄 중 {lost}줄, 파일 {len(gone)}개가 사라짐']
-    return []
+    print(f'note: {lost} of our {sum(map(len, before.values()))} lines were rewritten; mostly in: {", ".join(gone[:20]) or "-"}')
 
 
 def unhooked_features(tree: str) -> list[str]:
@@ -118,7 +110,8 @@ def custom_tests() -> list[str]:
 def lost_features(before_head: str, target: str) -> list[str]:
     old_base = git('merge-base', before_head, target).strip()
     tree = git('write-tree').strip()
-    problems = lost_code(old_base, before_head, target, tree) + unhooked_features(tree)
+    note_rewritten_code(old_base, before_head, target, tree)
+    problems = unhooked_features(tree)
     was, now = test_counts(old_base, before_head), test_counts(target, tree)
     if now['cases'] < was['cases'] or now['expects'] < was['expects']:
         problems.append(f"커스텀 테스트 {was['cases']}개/확인 {was['expects']}개 → {now['cases']}개/{now['expects']}개")

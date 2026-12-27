@@ -7,6 +7,7 @@ import type {
 import { launchLocalBuilderSwap, runLocalBuilderBuild } from './custom-build-local-builder'
 import {
   checkLatestCustomTarget,
+  findPreparedCustomBuild,
   CUSTOM_RELEASES_PAGE,
   getLocalBuilderScriptPath
 } from './custom-build-release-check'
@@ -77,7 +78,12 @@ export class CustomSafeUpdaterSetup extends UpdaterSetup {
     }
     try {
       const hasBuilder = getLocalBuilderScriptPath() !== null
-      const result = await checkLatestCustomTarget(app.getVersion(), hasBuilder)
+      const prepared = hasBuilder ? findPreparedCustomBuild(app.getVersion()) : null
+      // Unasked, offer only a build that already passed; asking for one may start it now.
+      const result =
+        prepared && (prepared.available || !userInitiated)
+          ? prepared
+          : await checkLatestCustomTarget(app.getVersion(), hasBuilder)
       if (result.available && result.version) {
         this.customAvailableVersion = result.version
         this.customTagName = result.tagName ?? null

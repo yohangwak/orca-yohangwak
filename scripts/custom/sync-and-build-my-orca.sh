@@ -40,6 +40,7 @@ FAILED_FILE="${STATE_DIR}/failed"
 TARGET_APP="/Applications/Orca Custom.app"
 STAGING_APP="/Applications/.Orca Custom.app.staging"
 PREPARED_APP="${REPO_DIR}/dist/Orca Custom.app"
+NEXT_APP="${REPO_DIR}/dist/next/Orca Custom.app"
 REMOTE_MACS=("Mac-Office" "MacBook")
 CUSTOM_REMOTE="custom"
 CUSTOM_REPO_SLUG="yohangwak/orca-yohangwak"
@@ -57,6 +58,7 @@ STAGE_ONLY=0
 INSTALL_STAGED=0
 DEPLOY_INSTALLED=0
 PREPARE=0
+USE_PREPARED=0
 
 usage() {
   cat <<'EOF'
@@ -67,6 +69,7 @@ Options:
   --ai-resolve      On merge conflict with upstream/main, invoke agy (gemini-4-neon-high subscription) to resolve + verify before aborting.
   --stage-only      Build, sign, and verify into dist/Orca Custom.app without touching /Applications/Orca Custom.app.
   --prepare         Hourly job: when upstream released something newer than the installed app, build it ahead of time.
+  --use-prepared    With --stage-only: take the build --prepare already finished, even if upstream has released again since.
   --install-staged  Atomically install the already-built dist/Orca Custom.app into /Applications/Orca Custom.app.
   --deploy-all      After this Mac has run the new app for a minute, deploy it to Mac-Office & MacBook (if reachable) and push the release tag.
   --deploy-installed  Wait for the installed app to run, then deploy it (started by --install-staged).
@@ -85,6 +88,7 @@ while [[ $# -gt 0 ]]; do
     --install-staged) INSTALL_STAGED=1; shift ;;
     --deploy-installed) DEPLOY_INSTALLED=1; shift ;;
     --prepare) PREPARE=1; STAGE_ONLY=1; AI_RESOLVE=1; shift ;;
+    --use-prepared) USE_PREPARED=1; shift ;;
     --force) FORCE_REPLACE=1; shift ;;
     --verify-only) VERIFY_ONLY=1; shift ;;
     -h|--help) usage; exit 0 ;;
@@ -153,6 +157,14 @@ is_ready() {
   read -r tag sha < "$READY_FILE"
   [[ "$tag" == "$LATEST_TAG" && "$(app_version "$PREPARED_APP")" == "${LATEST_TAG#v}+custom.${sha:0:12}" ]] \
     && git -C "$REPO_DIR" merge-base --is-ancestor "$(git -C "$SOURCE_DIR" rev-parse my-orca)" "$sha" 2>/dev/null
+}
+
+has_prepared_update() {
+  local tag sha prepared
+  [[ -f "$READY_FILE" ]] || return 1
+  read -r tag sha < "$READY_FILE"
+  prepared="$(app_version "$PREPARED_APP")"
+  [[ "$prepared" == "${tag#v}+custom.${sha:0:12}" && "$prepared" != "$(app_version "$TARGET_APP")" ]]
 }
 
 sync_build_clone() {
@@ -482,9 +494,6 @@ else
   if [[ "$PREPARE" -eq 1 ]]; then
     INSTALLED_BASE="$(app_version "$TARGET_APP")"
     [[ "${INSTALLED_BASE%%+*}" != "$BASE_VER" ]] || exit 0
-    # A prepared app is waiting for the restart button: leave it alone.
-    WAITING_VER="$(cat "$DEPLOY_MARKER" 2>/dev/null || true)"
-    [[ -z "$WAITING_VER" || "$(app_version "$PREPARED_APP")" != "$WAITING_VER" ]] || exit 0
     if is_ready || lock_owner >/dev/null; then
       exit 0
     fi
@@ -501,9 +510,20 @@ else
   else
     open_run_log ""
   fi
-  wait_for_lock
-  if [[ "$STAGE_ONLY" -eq 1 && "$SYNC_UPSTREAM" -eq 1 ]] && is_ready; then
+  if [[ "$USE_PREPARED" -eq 1 && "$STAGE_ONLY" -eq 1 ]] && has_prepared_update; then
     USE_READY=1
+    read -r LATEST_TAG READY_SHA < "$READY_FILE"
+    BASE_VER="${LATEST_TAG#v}"
+    cd "$REPO_DIR"
+    echo "==> ${LATEST_TAG} was built and checked ahead of time; using it."
+  else
+    wait_for_lock
+  fi
+  if [[ "$USE_READY" -eq 1 ]]; then
+    :
+  elif [[ "$STAGE_ONLY" -eq 1 && "$SYNC_UPSTREAM" -eq 1 ]] && is_ready; then
+    USE_READY=1
+    read -r _ READY_SHA < "$READY_FILE"
     cd "$REPO_DIR"
     echo "==> ${LATEST_TAG} was built and checked ahead of time; using it."
   elif [[ "$REPO_DIR" == "$SOURCE_DIR" ]]; then
@@ -544,6 +564,10 @@ if [[ "$VERIFY_ONLY" -ne 1 && "$INSTALL_STAGED" -ne 1 && "$USE_READY" -ne 1 && "
       resolve_merge_with_ai "$LATEST_TAG" || MERGE_OK=0
     fi
     if [[ "$MERGE_OK" -ne 1 ]] || ! verify_and_commit_merge "$LATEST_TAG"; then
+      if FAILED_TREE="$(git write-tree 2>/dev/null)"; then
+        git update-ref refs/custom/failed-merge "$(git commit-tree "$FAILED_TREE" -p HEAD -p "$MERGE_TARGET" -m "Merge upstream/main (${LATEST_TAG}) into my-orca")"
+        echo "==> The merged code is kept at refs/custom/failed-merge in ${REPO_DIR}."
+      fi
       echo "ERROR: Merge failed and was rolled back (${AI_FAIL_REASON:-see log})." >&2
       git merge --abort || true
       git reset --hard "$PRE_SYNC_HEAD" || true
@@ -555,7 +579,9 @@ if [[ "$VERIFY_ONLY" -ne 1 && "$INSTALL_STAGED" -ne 1 && "$USE_READY" -ne 1 && "
 fi
 
 SHORT_SHA="$(git rev-parse --short=12 HEAD)"
+[[ "$USE_READY" -ne 1 ]] || SHORT_SHA="${READY_SHA:0:12}"
 BUILD_VER="${BASE_VER}+custom.${SHORT_SHA}"
+BUILT_NEXT=0
 
 if [[ "$INSTALL_STAGED" -eq 1 ]]; then
   if [[ ! -d "$PREPARED_APP" ]]; then
@@ -646,7 +672,8 @@ elif [[ "$VERIFY_ONLY" -ne 1 && "$USE_READY" -ne 1 ]]; then
 
   OUT_STAGE="$STAGING_APP"
   if [[ "$STAGE_ONLY" -eq 1 ]]; then
-    OUT_STAGE="$PREPARED_APP"
+    OUT_STAGE="$NEXT_APP"
+    mkdir -p "$(dirname "$NEXT_APP")"
   else
     cleanup_staging() {
       rm -rf "$STAGING_APP"
@@ -687,7 +714,9 @@ elif [[ "$VERIFY_ONLY" -ne 1 && "$USE_READY" -ne 1 ]]; then
   [[ "$STAGE_ONLY" -ne 1 ]] || BOOT_APP="$OUT_STAGE"
   node "${SCRIPT_DIR}/check-app-boots.mjs" "$BOOT_APP" "$BUILD_VER"
 
-  if [[ "$STAGE_ONLY" -ne 1 ]]; then
+  if [[ "$STAGE_ONLY" -eq 1 ]]; then
+    BUILT_NEXT=1
+  else
     echo "==> Installing atomically to ${TARGET_APP}..."
     rm -rf "$TARGET_APP"
     mv "$OUT_STAGE" "$TARGET_APP"
@@ -698,6 +727,7 @@ fi
 VERIFY_APP="$TARGET_APP"
 if [[ "$STAGE_ONLY" -eq 1 ]]; then
   VERIFY_APP="$PREPARED_APP"
+  [[ "$BUILT_NEXT" -ne 1 ]] || VERIFY_APP="$NEXT_APP"
 fi
 
 echo "==> Verifying bundle: ${VERIFY_APP}..."
@@ -753,7 +783,18 @@ if (hitRpc < 1 || hitBar < 1) process.exit(1);
 ' "$MOBILE_ASSETS_DIR")"
 read -r ASSET_COUNT HIT_RPC HIT_BAR <<<"$MOBILE_VERIFY_OUT"
 
-if [[ "$STAGE_ONLY" -eq 1 && "$VERIFY_ONLY" -ne 1 && "$SYNC_UPSTREAM" -eq 1 ]]; then
+if [[ "$BUILT_NEXT" -eq 1 ]]; then
+  # An older app may be waiting for the restart button; it stays installable until this one has passed.
+  WAITING_VER="$(cat "$DEPLOY_MARKER" 2>/dev/null || true)"
+  if [[ -n "$WAITING_VER" && "$(app_version "$PREPARED_APP")" == "$WAITING_VER" ]]; then
+    printf '%s\n' "$BUILD_VER" > "$DEPLOY_MARKER"
+  fi
+  rm -rf "$PREPARED_APP"
+  mv "$NEXT_APP" "$PREPARED_APP"
+  VERIFY_APP="$PREPARED_APP"
+fi
+
+if [[ "$BUILT_NEXT" -eq 1 && "$SYNC_UPSTREAM" -eq 1 ]]; then
   printf '%s %s\n' "$LATEST_TAG" "$(git rev-parse HEAD)" > "$READY_FILE"
   rm -f "$FAILED_FILE"
 fi
