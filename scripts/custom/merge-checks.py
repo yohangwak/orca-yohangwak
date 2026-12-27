@@ -10,9 +10,24 @@ import re
 import subprocess
 import sys
 
-# 12 past good merges: at most 3 files and 1.2% of our lines.
-MAX_GONE_FILES = 4
+# 13 past good merges lost at most 2.7% of our lines; upstream refactors rewrite the rest in place.
 MAX_LOST_LINES = 0.05
+# Where each feature plugs into upstream code; a match in the file that defines it proves nothing.
+FEATURE_HOOKS = {
+    '선택 글 복사 버튼 (#48582)': ['<SelectionCopyButton'],
+    '나눈 창 X 로 닫기 (#49250)': ['<TabGroupPaneCloseButton'],
+    '빈 설정 카드 숨김 (#39239)': [r'!isSetupScriptPromptActionable\('],
+    '폰 프로젝트 검색 (#47694)': [r'= usePickerListSearch\('],
+    '폰 최근 프로젝트 (#47695)': [r'= useNewWorkspaceProjectPicker\('],
+    '폰 상단 프로젝트 이름 (#47675)': [r'\$\{project\} · \$\{workspace\}'],
+    '지금 보는 채팅 (#64859)': [r'resolveActiveAgent: ', r"from '.*/plugin-active-agent-projection'"],
+    '탭 순서 (#64861)': [r'\.onWorkspaceTabsChanged(\?\.)?\(', r'readWorkspaceTabRows: '],
+    'Setup 탭 자동 닫기 (#64857)': ['<AutoCloseSetupTerminalSetting', r'new SetupTabAutoClose\(', r'\.armSetupTabAutoClose\('],
+    '프로젝트 순서 파일 (#60402)': [r'await startProjectOrderFileSync\(', r'applyCanonicalProjectOrder\('],
+    '작업 폴더 삭제 단축키 (#62609)': [r"id: 'workspace\.deleteActive'", r"claim\('workspace\.deleteActive'"],
+    '폰 빠른 프롬프트': ['<MobileNativeChatQuickPromptsBar', '<MobileNativeChatQuickPromptsProvider', r"name: 'settings\.getQuickPrompts'"],
+    '커스텀 업데이트 버튼': [r'new CustomSafeUpdaterSetup\('],
+}
 PR_NUMBER = re.compile(r'\(#(\d+)\)$')
 TEST_FILE = re.compile(r'\.test\.(ts|tsx|mjs)$')
 
@@ -58,9 +73,25 @@ def lost_code(old_base: str, before_head: str, target: str, tree: str) -> list[s
     lost = sum(len(lines - alive) for lines in before.values())
     if gone:
         print(f'note: our lines mostly gone from {len(gone)} files: {", ".join(gone[:20])}')
-    if len(gone) > MAX_GONE_FILES or lost > total * MAX_LOST_LINES:
+    if lost > total * MAX_LOST_LINES:
         return [f'우리 코드 {total}줄 중 {lost}줄, 파일 {len(gone)}개가 사라짐']
     return []
+
+
+def unhooked_features(tree: str) -> list[str]:
+    def used(pattern: str) -> bool:
+        found = subprocess.run(
+            ['git', 'grep', '-qE', '-e', pattern, tree, '--', 'src', 'mobile/src', ':!*.test.*'], capture_output=True, text=True
+        )
+        if found.returncode > 1:
+            raise RuntimeError(found.stderr)
+        return found.returncode == 0
+
+    broken = []
+    for feature, patterns in FEATURE_HOOKS.items():
+        if missing := [pattern for pattern in patterns if not used(pattern)]:
+            broken.append(f"기능 «{feature}» 연결이 끊김: {' , '.join(missing)}")
+    return broken
 
 
 def test_counts(base: str, tree: str) -> dict[str, int]:
@@ -87,7 +118,7 @@ def custom_tests() -> list[str]:
 def lost_features(before_head: str, target: str) -> list[str]:
     old_base = git('merge-base', before_head, target).strip()
     tree = git('write-tree').strip()
-    problems = lost_code(old_base, before_head, target, tree)
+    problems = lost_code(old_base, before_head, target, tree) + unhooked_features(tree)
     was, now = test_counts(old_base, before_head), test_counts(target, tree)
     if now['cases'] < was['cases'] or now['expects'] < was['expects']:
         problems.append(f"커스텀 테스트 {was['cases']}개/확인 {was['expects']}개 → {now['cases']}개/{now['expects']}개")
