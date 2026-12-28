@@ -92,14 +92,22 @@ jobs:
             - Side-by-side portable (recommended): Unzip \`orca-yohangwak-win-x64-portable.zip\` into \`%LOCALAPPDATA%\\Programs\\orca-custom\\\` and run \`Orca.exe\`.
             - Standard installer: Run \`orca-yohangwak-win-x64-setup.exe\` (unsigned; click *More info -> Run anyway* on SmartScreen).
           EOF
-          if gh release view "${TAG}" >/dev/null 2>&1; then
-            gh release edit "${TAG}" --title "Orca Custom ${TAG}" --notes-file "$NOTES_FILE"
-          else
-            gh release create "${TAG}" \
-              --target "${GITHUB_SHA}" \
-              --title "Orca Custom ${TAG}" \
-              --notes-file "$NOTES_FILE"
-          fi
+          # GitHub answers 5xx now and then; one of those must not stop a release.
+          publish() {
+            if gh release view "${TAG}" >/dev/null 2>&1; then
+              gh release edit "${TAG}" --title "Orca Custom ${TAG}" --notes-file "$NOTES_FILE"
+            else
+              gh release create "${TAG}" \
+                --target "${GITHUB_SHA}" \
+                --title "Orca Custom ${TAG}" \
+                --notes-file "$NOTES_FILE"
+            fi
+          }
+          for attempt in 1 2 3 4; do
+            publish && break
+            [ "$attempt" -lt 4 ] || exit 1
+            sleep $((attempt * 20))
+          done
 
   build-windows:
     needs: prepare
