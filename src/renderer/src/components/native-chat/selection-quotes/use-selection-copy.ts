@@ -22,6 +22,8 @@ export function useSelectionCopy<Offer extends { text: string; copied?: boolean;
     // Why: the write is async; a newer offer (another anchor) must not be touched.
     const stillOffered = (current: Offer | null): current is Offer =>
       current?.anchor === offer.anchor
+    // Why: an earlier Copy's timer would close the offer before this write reports back.
+    window.clearTimeout(copiedTimerRef.current)
     let failed = false
     try {
       await window.api.ui.writeClipboardText(text)
