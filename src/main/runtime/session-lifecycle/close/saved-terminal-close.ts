@@ -25,7 +25,8 @@ export class SavedTerminalClose {
   async close(
     worktreeId: string,
     target: TerminalSurfaceCloseTarget,
-    options: TerminalSurfaceCloseOptions = {}
+    options: TerminalSurfaceCloseOptions = {},
+    guard?: { canClose: () => boolean; onClosed?: () => void }
   ): Promise<string[]> {
     const { host, sessions, stops } = this.deps
     const { store } = host
@@ -64,7 +65,8 @@ export class SavedTerminalClose {
             sessionReads,
             acknowledged !== null
           ),
-          ownerMatches: () => !acknowledged || acknowledged().matches,
+          ownerMatches: () =>
+            (!guard || guard.canClose()) && (!acknowledged || acknowledged().matches),
           hostIds,
           getSession: sessionReads.getWorkspaceSession,
           setSession: (session, hostId) =>
@@ -72,6 +74,7 @@ export class SavedTerminalClose {
           onClosed: (ptyIds) => {
             ran = true
             closedPtyIds = ptyIds
+            guard?.onClosed?.()
           }
         })
       )
