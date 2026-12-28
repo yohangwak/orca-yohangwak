@@ -48,7 +48,6 @@ import { registerLazyKeybindingHandlers } from '../lazy-keybindings-handlers'
 import { registerTelemetryHandlers } from '../telemetry'
 import { registerLazyPluginHandlers } from '../plugins/lazy-plugins-ipc'
 import { registerUIHandlers } from '../ui'
-import { registerProjectOrderFileHandlers } from '../repos/project-order-file-handlers'
 import { registerLazyEmulatorHandlers } from '../emulator/lazy-emulator-handlers'
 import { registerLazySpeechHandlers } from '../lazy-speech-handlers'
 import { registerOrcaProfileHandlers } from '../profiles/orca-profiles'
@@ -207,9 +206,6 @@ export async function registerCoreHandlers(
           }
     })
     registerUIHandlers(store)
-    if (lifecycleOptions.projectOrderFileSync) {
-      registerProjectOrderFileHandlers(lifecycleOptions.projectOrderFileSync)
-    }
     registerLazyEmulatorHandlers(
       (id) => runtime.getEmulatorBridge()?.getIosVideoStreamUrl(id),
       (url) => runtime.getEmulatorBridge()?.getIosDeviceForStreamUrl(url),

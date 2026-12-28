@@ -263,8 +263,8 @@ export function useChecksPanelEntryRefreshAndTitleActions({
     activeReview,
     clearTitleInputFocusTimer,
     setEditingTitle,
-    setTitleDraft,
     titleInputFocusTimerRef,
+    setTitleDraft,
     titleInputRef
   ])
 

@@ -1,6 +1,5 @@
 import type { HostMoves } from '../../hosts/host-moves-contract'
 import type { SidebarInputs } from '../../sidebar-inputs/sidebar-inputs-contract'
-import type { WorkspaceCreations } from '../../workspaces/creation/workspace-creations-contract'
 import type { TerminalRecords } from '../records/terminal-records-contract'
 import type { PtyEnding } from './pty-ending-contract'
 
@@ -13,6 +12,5 @@ export type PtyExitsDeps = {
   records: TerminalRecords
   hostMoves: HostMoves
   sidebar: SidebarInputs
-  workspaceCreation: WorkspaceCreations
   ending: PtyEnding
 }

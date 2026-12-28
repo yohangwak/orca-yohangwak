@@ -71,7 +71,6 @@ export function createGroundParts(
     chatHost: later.chatHost,
     resume: later.resume,
     workers: later.workers,
-    workspaceCreation: later.workspaceCreation,
     registry: later.registry
   })
   const catalog = new WorkspaceLookupsPart({

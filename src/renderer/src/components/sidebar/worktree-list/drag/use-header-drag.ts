@@ -24,7 +24,6 @@ import { useHostHeaderDrag } from './host-header-drag'
 import { useRepoHeaderDrag } from './project-header-drag'
 import { getSidebarOrderedRepoHeaderIdsByBucket } from './project-header-drop'
 import { useProjectGroupHeaderDrag } from './project-group-header-drag'
-import { getVisibleRepoReorderOptions } from './visible-repo-reorder-options'
 import {
   getProjectGroupsInSidebarOrder,
   getProjectGroupTabOrderUpdates,
@@ -130,13 +129,12 @@ export function useWorktreeSidebarHeaderDrag(args: {
     return byGroupId
   }, [hasProjectGroups, projectGroups])
 
-  const repoReorderOptions = useMemo(() => getVisibleRepoReorderOptions(rows), [rows])
   const commitRepoReorder = useCallback(
     (orderedIds: string[]) => {
       onScrollIntent()
-      void appStoreActions.reorderRepos(orderedIds, repoReorderOptions)
+      void appStoreActions.reorderRepos(orderedIds)
     },
-    [onScrollIntent, repoReorderOptions]
+    [onScrollIntent]
   )
   const { orderedHostIds, nonHostRows } = useMemo(() => {
     const hosts: ExecutionHostId[] = []

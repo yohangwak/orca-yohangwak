@@ -72,22 +72,18 @@ export function persistFederatedSetupWaitOutcome(
 export function monitorFederatedSetup(
   args: FederationSetupStageArgs & { runtime: OrcaRuntimeService }
 ): void {
-  const liveSetupTerminal = args.effects.find(
+  const setupTerminal = args.effects.find(
     (effect) => effect.kind === 'terminal' && effect.role === 'setup' && effect.id
   )
-  // A Setup tab that already auto-closed leaves no terminal effect, only the receipt's handle.
-  const setupHandle =
-    liveSetupTerminal?.id ??
-    args.effects.find((effect) => effect.kind === 'setup' && effect.terminalId)?.terminalId
   if (
-    !setupHandle ||
+    !setupTerminal?.id ||
     args.setup.startupPolicy !== 'start-immediately' ||
     args.setup.state !== 'running'
   ) {
     return
   }
   void args.runtime.parts.workspaceCreation
-    .waitForSetupTerminalCompletion(setupHandle)
+    .waitForSetupTerminalCompletion(setupTerminal.id)
     .then((completion) => {
       const setupState = completion.exitCode === 0 ? 'succeeded' : 'failed'
       const effects = args.effects.map((effect) =>
@@ -116,7 +112,7 @@ export function monitorFederatedSetup(
           payload: JSON.stringify({
             dispatchId: args.dispatchId,
             setupState,
-            terminalHandle: setupHandle
+            terminalHandle: setupTerminal.id
           })
         })
       })

@@ -17,7 +17,6 @@ import type { RepoSlice, RepoUpdate } from './repo-state'
 import { adoptFromEndpoint } from '../host-catalog/endpoint-catalog-adoption'
 import { getProjectSetupRuntimeTarget } from '../projects/project-host-routing'
 import { mergeProjectCompatibilityForHostRepoChange } from './repo-catalog-identity'
-import { projectUpdatedReposWithBaseOrder } from './repo-base-order'
 import { repoUpdateForRuntimeRpc } from '../../../../shared/rpc-contract/projects/repo-update-params'
 
 export function sanitizeRepoUpdate(updates: RepoUpdate): RepoUpdate {
@@ -279,12 +278,11 @@ export function createRepoUpdateActions(
               }
               return s.githubSourceCollections?.adopt(mergedRepo) ?? mergedRepo
             })
-            const ordered = projectUpdatedReposWithBaseOrder(nextRepos, s)
             return {
-              ...ordered,
+              repos: nextRepos,
               ...mergeProjectCompatibilityForHostRepoChange({
                 previous: { projects: s.projects, projectHostSetups: s.projectHostSetups },
-                nextRepos: ordered.repos,
+                nextRepos,
                 hostId: ownerHostId
               }),
               folderWorkspacePathStatuses: {}

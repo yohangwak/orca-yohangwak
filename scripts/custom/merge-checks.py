@@ -20,8 +20,6 @@ FEATURE_HOOKS = {
     '폰 상단 프로젝트 이름 (#47675)': [r'\$\{project\} · \$\{workspace\}'],
     '지금 보는 채팅 (#64859)': [r'resolveActiveAgent: ', r"from '.*/plugin-active-agent-projection'"],
     '탭 순서 (#64861)': [r'\.onWorkspaceTabsChanged(\?\.)?\(', r'readWorkspaceTabRows: '],
-    'Setup 탭 자동 닫기 (#64857)': ['<AutoCloseSetupTerminalSetting', r'new SetupTabAutoClose\(', r'\.armSetupTabAutoClose\('],
-    '프로젝트 순서 파일 (#60402)': [r'await startProjectOrderFileSync\(', r'applyCanonicalProjectOrder\('],
     '작업 폴더 삭제 단축키 (#62609)': [r"id: 'workspace\.deleteActive'", r"claim\('workspace\.deleteActive'"],
     '폰 빠른 프롬프트': ['<MobileNativeChatQuickPromptsBar', '<MobileNativeChatQuickPromptsProvider', r"name: 'settings\.getQuickPrompts'"],
     '커스텀 업데이트 버튼': [r'new CustomSafeUpdaterSetup\('],

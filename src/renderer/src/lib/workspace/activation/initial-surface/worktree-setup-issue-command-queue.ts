@@ -1,6 +1,5 @@
 import type { WorktreeSetupLaunch } from '../../../../../../shared/worktree/creation/launch-types'
 import { buildSetupRunnerCommand } from '../../creation/setup/setup-runner'
-import { buildObservedSetupRunnerCommand } from '../../creation/setup/observed-setup-runner'
 import { translate } from '@/i18n/i18n'
 import type {
   InitialTerminalOptions,
@@ -23,19 +22,12 @@ export function queueSetupAndIssueCommands(
   opts: InitialTerminalOptions | undefined
 ): void {
   if (setup) {
-    // The host that closes a finished Setup tab handed this token; an already wrapped command carries it.
-    const completionToken = setup.setupCompletionToken
-    const observed =
-      completionToken && !wrappedSetupCommandStr && !setup.command
-        ? buildObservedSetupRunnerCommand(setup.runnerScriptPath, completionToken, setup.shell)
-        : null
     const setupCommand = {
       command:
         wrappedSetupCommandStr ??
         setup.command ??
-        observed?.command ??
         buildSetupRunnerCommand(setup.runnerScriptPath, setup.shell),
-      env: { ...setup.envVars, ...observed?.env }
+      env: setup.envVars
     }
     const setupTab = store.createTab(worktreeId, undefined, undefined, {
       recordInteraction: false,

@@ -2,11 +2,10 @@ import { normalizeStatusBarUsageFormat } from '../../../../../shared/status-bar/
 import type { UISlice } from './ui-slice-contract'
 import type { AppState, AppStoreGet, AppStoreSet } from '../../types'
 import { normalizeRightSidebarRoute } from '../right-sidebar/right-sidebar-route'
-import { normalizeManualRepoOrder } from '../../../../../shared/repository/manual-repo-order'
 import {
-  applyRepoOrderPreservingCurrentRef,
-  restoreBaseRepoOrder
-} from '../../repos/repo-base-order'
+  applyManualRepoOrder,
+  normalizeManualRepoOrder
+} from '../../../../../shared/repository/manual-repo-order'
 import { hydrateFeatureInteractions } from './ui-slice-feature-interactions-hydration'
 import { normalizeContextualTourIds } from '../../../../../shared/feature-education/contextual-tours/contextual-tours'
 import { normalizeFeatureTipIds } from '../../../../../shared/feature-education/feature-tips'
@@ -77,13 +76,7 @@ export function createUiHydrationActions(set: AppStoreSet, _get: AppStoreGet): P
     hydratePersistedUI: (ui, source = 'sync') =>
       set((s) => {
         const manualRepoOrder = normalizeManualRepoOrder(ui.manualRepoOrder)
-        const baseRepos = restoreBaseRepoOrder(s.repos, s.baseRepoOrderIdentities)
-        const orderedRepos = applyRepoOrderPreservingCurrentRef(
-          baseRepos,
-          s.repos,
-          manualRepoOrder,
-          s.canonicalProjectOrder
-        )
+        const orderedRepos = applyManualRepoOrder(s.repos, manualRepoOrder)
         const listedRepoIds = new Set(s.repos.map((repo) => repo.id))
         // An empty catalog keeps everything; otherwise a moved repo whose host has not loaded stays.
         const validRepoIds =

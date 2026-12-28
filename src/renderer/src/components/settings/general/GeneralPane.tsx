@@ -33,8 +33,6 @@ import { SearchableSetting } from '../section-layout/SearchableSetting'
 import { SettingsSwitchRow } from '../form-controls/SettingsFormControls'
 import { SettingsNavigationRow } from '../form-controls/SettingsNavigationRow'
 import { useTranslate } from '@/i18n/use-translate'
-import { AutoCloseSetupTerminalSetting } from './AutoCloseSetupTerminalSetting'
-import { getAutoCloseSetupTerminalSearchEntry } from './general-workspace-search-descriptors'
 import { DefaultWindowsProjectRuntimeSetting } from './project-runtime/DefaultWindowsProjectRuntimeSetting'
 import {
   DefaultWorktreeHostSetting,
@@ -198,8 +196,6 @@ function GeneralRootSettings({
   const runtimeEntries = getGeneralProjectRuntimeSearchEntries()
   const showRuntime = shouldShowProjectRuntimeSection(wslSupportedPlatform, query, runtimeEntries)
   const hasDefaultWorktreeHostChoice = useAppStore(selectHasDefaultWorktreeHostChoice)
-  const showAutoCloseSetup =
-    showNavigation || matchesSettingsSearch(query, getAutoCloseSetupTerminalSearchEntry())
   const showDefaultWorktreeHost =
     hasDefaultWorktreeHostChoice &&
     matchesSettingsSearch(query, [getDefaultWorktreeHostSearchEntry()])
@@ -227,7 +223,7 @@ function GeneralRootSettings({
       {aboutMatches ? (
         <GeneralUpdateSettingsSection headerAction={<GeneralSupportStarAction />} />
       ) : null}
-      {showNavigation || showRuntime || showDefaultWorktreeHost || showAutoCloseSetup ? (
+      {showNavigation || showRuntime || showDefaultWorktreeHost ? (
         <SettingsGroup title={t('settings.general.workspaces.title', 'Workspaces')}>
           {showNavigation ? (
             <>
@@ -270,13 +266,6 @@ function GeneralRootSettings({
                 onClick={() => onSelectSubPage('open-in')}
               />
             </>
-          ) : null}
-          {showAutoCloseSetup ? (
-            <AutoCloseSetupTerminalSetting
-              hostScope={hostScope}
-              settings={settings}
-              updateSettings={updateSettings}
-            />
           ) : null}
           {showDefaultWorktreeHost ? (
             <DefaultWorktreeHostSetting settings={settings} updateSettings={updateSettings} />

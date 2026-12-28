@@ -1,5 +1,3 @@
-import { randomUUID } from 'node:crypto'
-import { buildObservedSetupCommand } from '../../../../shared/agent-launch/startup/observed-setup-command'
 import { createSequencedSetupAgentCommands } from '../../../../shared/agent-launch/startup/setup-agent-sequencing'
 import {
   buildSetupRunnerCommand,
@@ -14,7 +12,6 @@ import type {
 } from '../../../../shared/worktree/create-types'
 import type { Worktree } from '../../../../shared/worktree/types'
 import type { TerminalLaunchesPart } from '../../../runtime/terminal/launch/terminal-launches-part'
-import type { WorkspaceCreations } from '../../../runtime/workspaces/creation/workspace-creations-contract'
 import type { LocalWorktreeCreate } from './local-create-context'
 import type { PreparedLocalSetup } from './local-create-setup'
 
@@ -45,7 +42,6 @@ export async function startLocalCreateTerminals(
   const stagedStartup = await timing.time('spawn_startup_terminal', () =>
     spawnLocalStartupAndSetupTerminals({
       launches: runtime.parts.launches,
-      setupAutoClose: runtime.parts.workspaceCreation,
       worktree,
       startup: args.startup,
       setup,
@@ -74,10 +70,6 @@ export async function startLocalCreateTerminals(
 
 async function spawnLocalStartupAndSetupTerminals(args: {
   launches: Pick<TerminalLaunchesPart, 'createTerminal' | 'getSetupTerminalTitle'>
-  setupAutoClose: Pick<
-    WorkspaceCreations,
-    'isSetupTabAutoCloseEnabled' | 'armSetupTabAutoClose' | 'expectSetupTabAutoClose'
-  >
   worktree: Worktree
   startup: CreateWorktreeArgs['startup']
   setup: CreateWorktreeResult['setup']
@@ -86,7 +78,7 @@ async function spawnLocalStartupAndSetupTerminals(args: {
   /** An automation's create is background work: its terminals never start a stopped WSL distro. */
   automationCreate: boolean
 }): Promise<StagedStartupResult> {
-  const { launches, setupAutoClose, worktree, startup, defaultTabs, createdWithAgent } = args
+  const { launches, worktree, startup, defaultTabs, createdWithAgent } = args
   const userAct = args.automationCreate ? {} : { wslUserAct: true as const }
   let { setup } = args
   if (!startup || defaultTabs?.tabs.length) {
@@ -99,10 +91,6 @@ async function spawnLocalStartupAndSetupTerminals(args: {
 
   let sequencedStartup = startup
   let wrappedSetupCommandStr: string | undefined
-  // Setup prints its completion line so the runtime can close its tab on success.
-  const setupCompletionToken = setupAutoClose.isSetupTabAutoCloseEnabled()
-    ? randomUUID()
-    : undefined
   if (startup && setup?.waitForAgentStartup === true) {
     const platform = getSetupRunnerCommandPlatformForLaunch(
       setup,
@@ -113,8 +101,7 @@ async function spawnLocalStartupAndSetupTerminals(args: {
       startupCommand: startup.command,
       ...(isTuiAgent(createdWithAgent) ? { launchAgent: createdWithAgent } : {}),
       platform,
-      shell: setup.shell,
-      ...(setupCompletionToken ? { completionToken: setupCompletionToken } : {})
+      shell: setup.shell
     })
     sequencedStartup = {
       ...startup,
@@ -159,29 +146,22 @@ async function spawnLocalStartupAndSetupTerminals(args: {
   let didSpawnSetup = false
   if (setup) {
     try {
-      const setupPlatform = getSetupRunnerCommandPlatformForLaunch(
-        setup,
-        process.platform === 'win32' ? 'windows' : 'posix'
-      )
-      const observed =
-        !wrappedSetupCommandStr && setupCompletionToken
-          ? buildObservedSetupCommand(
-              setup.runnerScriptPath,
-              setupPlatform,
-              setupCompletionToken,
-              setup.shell
-            )
-          : null
       const setupCommand =
         wrappedSetupCommandStr ??
-        observed?.command ??
-        buildSetupRunnerCommand(setup.runnerScriptPath, setupPlatform, setup.shell)
-      const setupTerminal = await launches.createTerminal(
+        buildSetupRunnerCommand(
+          setup.runnerScriptPath,
+          getSetupRunnerCommandPlatformForLaunch(
+            setup,
+            process.platform === 'win32' ? 'windows' : 'posix'
+          ),
+          setup.shell
+        )
+      await launches.createTerminal(
         `id:${worktree.id}`,
         {
           title: launches.getSetupTerminalTitle(),
           command: setupCommand,
-          env: { ...setup.envVars, ...observed?.env },
+          env: setup.envVars,
           activate: false,
           surfaceOwner: false,
           ...userAct
@@ -189,9 +169,6 @@ async function spawnLocalStartupAndSetupTerminals(args: {
         worktree
       )
       didSpawnSetup = true
-      if (setupCompletionToken && setupTerminal.ptyId) {
-        setupAutoClose.armSetupTabAutoClose(setupTerminal.ptyId, setupCompletionToken)
-      }
     } catch (error) {
       const message = readableWslDistroHoldText(errorMessage(error))
       const nextWarning = `failed to create the setup terminal for ${worktree.path}: ${message}`
@@ -200,16 +177,11 @@ async function spawnLocalStartupAndSetupTerminals(args: {
     }
   }
 
-  if (setup && !didSpawnSetup && setupCompletionToken) {
-    // The window starts this Setup; main arms the PTY that prints the token.
-    setupAutoClose.expectSetupTabAutoClose(worktree.id, setupCompletionToken)
-  }
   return {
     ...(setup && !didSpawnSetup
       ? {
           activationSetup: {
             ...setup,
-            ...(setupCompletionToken ? { setupCompletionToken } : {}),
             ...(startupTerminalHandle && wrappedSetupCommandStr
               ? { command: wrappedSetupCommandStr }
               : {})

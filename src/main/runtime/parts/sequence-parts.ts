@@ -42,8 +42,7 @@ export function createSequenceParts(
     recovery,
     usageLimits,
     hostMoves,
-    sidebar,
-    workspaceCreation
+    sidebar
   }: GroundParts & TerminalParts & ConversationParts & TabParts & LaunchParts & WorkParts,
   later: LateParts
 ) {
@@ -116,14 +115,12 @@ export function createSequenceParts(
     mobileTerminals,
     recovery,
     sidebar,
-    workspaceCreation,
     pruning
   })
   const exits = new PtyExitsPart({
     records,
     hostMoves,
     sidebar,
-    workspaceCreation,
     ending
   })
   const graph = new WindowGraphPart({

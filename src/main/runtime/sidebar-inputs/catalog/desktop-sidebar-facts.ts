@@ -7,8 +7,7 @@ import {
   toSshExecutionHostId,
   type ExecutionHostId
 } from '../../../../shared/execution-host/execution-host'
-import { applyRepoOrder } from '../../../../shared/project-order-file/canonical-project-order'
-import { getActiveCanonicalProjectOrder } from '../../../project-order-file/active-canonical-project-order'
+import { applyManualRepoOrder } from '../../../../shared/repository/manual-repo-order'
 import type { DesktopSidebarFacts } from '../../../../shared/sidebar-list/feed-facts/desktop-sidebar-facts'
 import type { GlobalSettings } from '../../../../shared/settings/global-settings-types'
 import { getHostDisplayLabelOverrides } from '../../../../shared/execution-host/host-setting-overrides'
@@ -85,12 +84,10 @@ export function readDesktopSidebarFacts(sources: DesktopSidebarFactSources): Des
       worktreeId: session?.activeWorktreeId ?? null
     },
     pinnedWorkspaceIds: [...pinned].sort(),
-    repoOrder: applyRepoOrder(repos, ui?.manualRepoOrder, getActiveCanonicalProjectOrder()).map(
-      (repo) => ({
-        hostId: getRepoExecutionHostId(repo),
-        repoId: repo.id
-      })
-    ),
+    repoOrder: applyManualRepoOrder(repos, ui?.manualRepoOrder).map((repo) => ({
+      hostId: getRepoExecutionHostId(repo),
+      repoId: repo.id
+    })),
     workspaceHostOrder: normalizeExecutionHostOrder(ui?.workspaceHostOrder),
     sshHosts: Object.fromEntries(
       sources.sshTargets.map((target) => [

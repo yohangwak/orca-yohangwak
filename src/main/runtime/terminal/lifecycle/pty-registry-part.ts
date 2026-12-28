@@ -22,7 +22,6 @@ export class PtyRegistryPart implements PtyRegistry {
 
   registerPty(...args: Parameters<PtyRegistry['registerPty']>): void {
     this.registrar.register(...args)
-    this.deps.workspaceCreation.adoptRegisteredPtyForSetupAutoClose(args[0], args[1])
   }
 
   onPtySpawned(

@@ -1,5 +1,6 @@
 import type { AppStoreGet, AppStoreSet } from '../types'
 import type { Repo } from '../../../../shared/repository/repo-types'
+import { applyManualRepoOrder } from '../../../../shared/repository/manual-repo-order'
 import { retainValidFilterRepoIds } from './repo-filter-selection'
 import { readRuntimeWorktreeVisibilitySnapshot } from '../slices/settings/worktree-visibility-owner-settings'
 import { getRepoHostIdentity } from '../../../../shared/repository/repo-host-identity'
@@ -39,7 +40,6 @@ import {
   withWslMovedRepoIds,
   withWslMovedSetupScriptDismissals
 } from './wsl-moved-repo-ui-retention'
-import { orderFetchedCatalogRepos, restoreBaseRepoOrder } from './repo-base-order'
 
 export function createAllHostRepoCatalogActions(
   set: AppStoreSet,
@@ -74,15 +74,9 @@ export function createAllHostRepoCatalogActions(
           if (isRemovedRuntimeHostId(catalog.hostId, s.removedRuntimeEnvironmentIds)) {
             return s
           }
-          const previousBaseRepos = restoreBaseRepoOrder(s.repos, s.baseRepoOrderIdentities)
-          const result = mergeFetchedRepoCatalog(catalog, previousBaseRepos)
+          const result = mergeFetchedRepoCatalog(catalog, s.repos)
           const reconciliation = reconcileSupersededSshRepos(result.repos, s)
-          const { repos: finalizedRepos, orderState } = orderFetchedCatalogRepos(
-            reconciliation.repos,
-            catalog,
-            result.hostId,
-            s
-          )
+          const finalizedRepos = applyManualRepoOrder(reconciliation.repos, s.manualRepoOrder)
           const mergedProjectCompatibility = mergeFetchedHostProjectCatalog({
             previous: {
               projects: s.projects,
@@ -106,7 +100,6 @@ export function createAllHostRepoCatalogActions(
           )
           return {
             repos: finalizedRepos,
-            ...orderState,
             ...(repoCatalogByHost === s.repoCatalogByHost ? {} : { repoCatalogByHost }),
             pendingSshRepoReadoptions: reconciliation.pendingReadoptions,
             ...reconcileFetchedCatalogWorktreeState(

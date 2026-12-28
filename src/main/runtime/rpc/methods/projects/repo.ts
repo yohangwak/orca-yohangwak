@@ -3,10 +3,6 @@ import { REPO_CREATE_METHODS } from './repo-create-methods'
 import { notShared, defineMethod } from '../../core'
 import { getRepoExecutionHostId } from '../../../../../shared/execution-host/execution-host'
 import { isRepoHidden } from '../../../../../shared/project/catalog/hidden-projects'
-import {
-  projectReposWithActiveCanonicalOrder,
-  recordCanonicalOrderIfApplied
-} from '../../../../project-order-file/active-canonical-project-order'
 import { projectCatalogIcons } from '../../workspace-client-views/deferred-catalog-icons'
 import { resolveReplySnapshot } from '../../workspace-client-views/content-snapshot-id'
 import { PROJECT_GROUP_METHODS } from './project-group-rpc-methods'
@@ -58,18 +54,10 @@ export const REPO_METHODS = [
         .listVisibleRepos()
         .filter((repo) => !listed || listed.has(repo.id))
         .map((repo) => projectRepoVisibilityForClient(repo, context))
-      const { repos: orderedRepos, canonicalProjectOrder } = projectReposWithActiveCanonicalOrder(
-        repos,
-        Boolean(listed)
-      )
       // A workspace teammate can list scoped repos but cannot read the project catalog.
-      const { rows, ...icons } = projectCatalogIcons(
-        [...orderedRepos],
-        !listed && params.deferInlineIcons
-      )
+      const { rows, ...icons } = projectCatalogIcons(repos, !listed && params.deferInlineIcons)
       const reply = {
         repos: rows,
-        canonicalProjectOrder,
         ...icons,
         // Image icons' ids for sidebarInputs.repoIcons: a phone draws no https image itself.
         repoIconIds: listed
@@ -224,11 +212,7 @@ export const REPO_METHODS = [
     ...notShared('workspace'),
     callers: { phone: 'refused', teammate: 'refused' },
     params: RepoReorder,
-    handler: (params, { runtime }) =>
-      recordCanonicalOrderIfApplied(
-        runtime.reorderRepos(params.orderedIds),
-        params.canonicalOrderedKeys
-      )
+    handler: async (params, { runtime }) => runtime.reorderRepos(params.orderedIds)
   }),
   defineMethod({
     name: 'repo.setBaseRef',

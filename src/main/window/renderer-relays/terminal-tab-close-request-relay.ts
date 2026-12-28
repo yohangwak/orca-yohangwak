@@ -13,10 +13,7 @@ const TERMINAL_TAB_CLOSE_TIMEOUT_MS = 20_000
 export async function requestTerminalTabCloseFromRenderer(
   mainWindow: BrowserWindow,
   tabId: string,
-  options: Pick<
-    TerminalTabCloseRequest,
-    'localPtyTeardownOwnedExternally' | 'force' | 'autoCloseSetup'
-  > = {}
+  options: { localPtyTeardownOwnedExternally?: boolean; force?: boolean } = {}
 ): Promise<void> {
   if (mainWindow.isDestroyed()) {
     throw new Error('renderer_unavailable')

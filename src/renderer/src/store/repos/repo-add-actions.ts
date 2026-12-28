@@ -19,7 +19,6 @@ import { ERROR_TOAST_DURATION } from './repo-state'
 import { fetchRuntimeAddProjectPathStatus, getRuntimeEnvironmentDisplayName } from './owner-routing'
 import { adoptFromEndpoint } from '../host-catalog/endpoint-catalog-adoption'
 import { mergeProjectCompatibilityForHostRepoChange } from './repo-catalog-identity'
-import { placeAddedRepo } from './repo-base-order'
 import { warnIfProjectKnownInAnotherProfile } from '../projects/project-profile-presence'
 import { warnIfProjectCrossesWslFilesystemBoundary } from '../projects/project-wsl-filesystem-boundary-advisory'
 import { selectWorktreesByRepo } from '../workspaces/catalog/workspace-record-fields'
@@ -134,11 +133,12 @@ export function createRepoAddActions(
           if (existing && getRepoKind(existing) === getRepoKind(repo)) {
             return s
           }
-          const { repos: nextRepos, baseRepoOrderIdentities } = placeAddedRepo(s, repo)
+          const nextRepos = existing
+            ? s.repos.map((r) => (r === existing ? repo : r))
+            : [...s.repos, repo]
           const hostId = getRepoExecutionHostId(repo)
           return {
             repos: nextRepos,
-            baseRepoOrderIdentities,
             ...mergeProjectCompatibilityForHostRepoChange({
               previous: { projects: s.projects, projectHostSetups: s.projectHostSetups },
               nextRepos,

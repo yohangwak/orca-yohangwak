@@ -94,21 +94,13 @@ export function useAppStartupHydration(onOnboardingLoaded: (state: OnboardingSta
         onboardingPromise.catch(() => {})
         // Hydrate saved view settings before catalog/session work so first paint reflects them.
         const persistedUIPromise = timeRendererStartupStep('ui-get', () => window.api.ui.get())
-        const projectOrderFilePromise =
-          window.api.repos.getProjectOrderFile?.().catch(() => null) ?? Promise.resolve(null)
         // Runtime session hosts need no UI or repo state; overlap their IPC and handle rejection until the later await.
         const runtimeHostsPromise = timeRendererStartupStep(
           'list-runtime-session-hosts',
           listRuntimeSessionHostsForStartup
         )
         runtimeHostsPromise.catch(() => {})
-        const [persistedUI, projectOrderFile] = await Promise.all([
-          persistedUIPromise,
-          projectOrderFilePromise
-        ])
-        if (!cancelled && projectOrderFile) {
-          useAppStore.getState().applyCanonicalProjectOrderState(projectOrderFile)
-        }
+        const persistedUI = await persistedUIPromise
         uiHydrated = timeRendererStartupSyncStep('hydrate-persisted-ui', () =>
           hydratePersistedUIAfterStartupRead({
             persistedUI,

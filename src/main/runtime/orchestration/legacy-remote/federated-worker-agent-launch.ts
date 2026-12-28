@@ -194,7 +194,7 @@ export async function launchFederatedWorkerAgent(args: {
           terminalHandle,
           result.setupReceipt?.terminalHandle
         )
-        appendFederationSetupEffect(effects, setup, result.setupReceipt?.terminalHandle)
+        appendFederationSetupEffect(effects, setup)
         return { worktreeId: result.worktree.id, startupTerminalHandle: terminalHandle }
       }
     },

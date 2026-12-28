@@ -28,7 +28,6 @@ import {
 import { loadStoredBotGroups } from '../bots/groups/bot-group-runtime-registry'
 import { desktopAutomationService, loadBotSubsystemsForProfile } from './bot-subsystems-demand'
 import { createRendererShutdownCheckpointService } from './renderer-shutdown-checkpoint-service'
-import { startProjectOrderFileSync } from '../project-order-file/project-order-file-sync'
 import { setupMainProcessPlugins } from '../startup/plugin-startup/lazy-main-process-plugins'
 import { prepareWorktreeRemovalsForStore } from '../workspaces/removal/worktree-removal-records-load'
 import {
@@ -234,13 +233,6 @@ export async function composeDesktopCore(
     runtime.allowOrchestrationDbConversion()
     setOrchestrationPreRetirementHook(createOrchestrationDailyOutcomeReporter(store))
   }
-  core.projectOrderFileSync = await startProjectOrderFileSync(
-    {
-      homePath: paths.home,
-      onCanonicalOrderChanged: () => runtime.parts.events.notifyReposChangedForRemoteClients()
-    },
-    deps.registerCleanup
-  )
   core.rendererCheckpoint = createRendererShutdownCheckpointService(
     store,
     (session) => runtime.parts.resume.quitResumeRecordsFor(session),

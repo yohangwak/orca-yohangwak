@@ -1,7 +1,6 @@
 import { HOST_STATE_PERSON, type TabPerson } from '../../../bots/team-share/teammate-rules'
 import type { RuntimeMobileSessionTabCloseResult } from '#shared/remote-runtime/session-graph/runtime-session-contracts'
 import type { RuntimeTerminalClose } from '#shared/terminal/runtime/runtime-terminal-contracts'
-import type { TerminalSurfaceCloseTarget } from '#shared/workspace-layout/terminal-surfaces/terminal-surface-close-target'
 import {
   closeInPersonTabList,
   type PersonTabListCloseHost
@@ -11,10 +10,7 @@ import { ExplicitTabClose } from '../../session-tabs/terminal-retirement/explici
 import { ExplicitClosePtyStops } from '../../session-tabs/terminal-retirement/explicit-terminal-close-pty-stops'
 import { PtyTabCloseSurfaces } from '../../session-tabs/terminal-retirement/pty-tab-close-surfaces'
 import { TerminalSurfaceRetirements } from '../../session-tabs/terminal-retirement/terminal-surface-retirements'
-import type {
-  PaneCloseResolution,
-  RendererTerminalClose
-} from '../../terminal/surface/terminal-surface-close'
+import type { RendererTerminalClose } from '../../terminal/surface/terminal-surface-close'
 import { HeadlessTabClose } from './headless-tab-close'
 import { ListedDocumentClose } from './listed-document-close'
 import { ListedTabClose } from './listed-tab-close'
@@ -38,12 +34,10 @@ import { WindowTabClose } from './window-tab-close'
 export class SessionTabClosingPart implements SessionTabClosing {
   readonly terminalSurfaceRetirements: TerminalSurfaceRetirements
   readonly explicitTabClose: ExplicitTabClose
-  readonly explicitCloseStops: ExplicitClosePtyStops
 
   private readonly mainLayoutRowClose: MainLayoutRowClose
   private readonly unattributedTabClose: UnattributedSessionTabClose
   private readonly savedTerminals: SavedTerminalClose
-  private readonly panes: TerminalPaneClose
   private readonly listedTabs: ListedTabClose
   private readonly handles: TerminalHandleClose
 
@@ -55,8 +49,6 @@ export class SessionTabClosingPart implements SessionTabClosing {
     const stops = createExplicitCloseStops(deps, saved)
 
     this.savedTerminals = saved
-    this.panes = panes
-    this.explicitCloseStops = stops
     this.terminalSurfaceRetirements = createSurfaceRetirements(deps)
     this.unattributedTabClose = createUnattributedTabClose(deps)
     this.mainLayoutRowClose = createMainLayoutRowClose(deps, stops)
@@ -99,13 +91,6 @@ export class SessionTabClosingPart implements SessionTabClosing {
 
   closeTerminal(handle: string): Promise<RuntimeTerminalClose> {
     return this.handles.closeTerminal(handle)
-  }
-
-  resolveTerminalCloseTarget(
-    worktreeId: string,
-    target: TerminalSurfaceCloseTarget
-  ): PaneCloseResolution | 'tab' {
-    return this.panes.resolveTarget(worktreeId, target)
   }
 
   closeTerminalTab(handle: string): Promise<RuntimeTerminalClose> {
