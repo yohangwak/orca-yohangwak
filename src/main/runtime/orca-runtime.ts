@@ -50,6 +50,12 @@ export class OrcaRuntimeService {
   ): ReturnType<RuntimeParts['tabs']['readRemoteLayoutWorkspace']> {
     return this.parts.tabs.readRemoteLayoutWorkspace(...args)
   }
+
+  readRemotePublishedLayout(
+    ...args: Parameters<RuntimeParts['tabs']['readRemotePublishedLayout']>
+  ): ReturnType<RuntimeParts['tabs']['readRemotePublishedLayout']> {
+    return this.parts.tabs.readRemotePublishedLayout(...args)
+  }
 }
 
 // oxlint-disable-next-line typescript/consistent-type-definitions, typescript/no-unsafe-declaration-merging -- SAFETY: see the class.

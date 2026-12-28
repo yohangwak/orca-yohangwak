@@ -81,6 +81,7 @@ export function bindMainProcessPluginRuntimeAndEvents(input: {
     setPluginHookRunner(null)
     setAgentToolHookTerminalResolver(null)
   })
+  const { remoteServerLayouts } = runtime.parts.layout
   const pluginDelegate = bindPluginRuntime(
     pluginService,
     runtime,
@@ -93,7 +94,23 @@ export function bindMainProcessPluginRuntimeAndEvents(input: {
         store.parts.remoteLayoutSnapshots.getRemoteLayoutSnapshotWorkspace(
           environmentId,
           worktreeId
-        )
+        ),
+      readPureClientRemoteFocus: (environmentId, worktreeId) => {
+        const isPureClient = remoteServerLayouts.isPureClientOrFrozen(environmentId)
+        if (!isPureClient) {
+          return { isPureClient: false }
+        }
+        const cache = remoteServerLayouts.cacheFor(environmentId)
+        return {
+          isPureClient: true,
+          layout: cache?.hadLiveSnapshot
+            ? cache.get(worktreeId)
+            : remoteServerLayouts.partitions.readLastSeenWorkspace(environmentId, worktreeId),
+          tabSelection:
+            remoteServerLayouts.partitions.readDesktopOverlay(environmentId)
+              ?.tabSelectionByWorktree?.[worktreeId]
+        }
+      }
     },
     registerRollback
   )
@@ -132,6 +149,20 @@ export function bindMainProcessPluginRuntimeAndEvents(input: {
           store.parts.remoteLayoutSnapshots.onRemoteLayoutSnapshotChanged(
             (environmentId, worktreeId) =>
               notify({ environmentId, ...(worktreeId ? { worktreeId } : {}) })
+          ),
+        (notify) =>
+          remoteServerLayouts.onLayoutCommitted((environmentId) => notify({ environmentId })),
+        (notify) =>
+          remoteServerLayouts.partitions.overlay.onTabSelectionChanged(
+            (environmentId, worktreeIds) => {
+              if (worktreeIds.length === 0) {
+                notify({ environmentId })
+                return
+              }
+              for (const worktreeId of worktreeIds) {
+                notify({ environmentId, worktreeId })
+              }
+            }
           ),
         watchPluginChatRecords
       ]

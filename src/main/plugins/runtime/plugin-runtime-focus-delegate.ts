@@ -1,6 +1,7 @@
 import type { OrcaRuntimeService } from '../../runtime/orca-runtime'
 import type { PluginRuntimeDelegate } from '../workers/host-api/plugin-host-service-bindings'
 import type { PluginAgentStatusRow } from '../workers/host-api/plugin-workspace-projection'
+import type { PublishedWorkspaceLayout } from '../../../shared/workspace-layout/published-layout/workspace-layout-published'
 import {
   readPluginWorkspaceTabRows,
   type PluginTabSnapshotSource
@@ -16,6 +17,10 @@ export type PluginTabsRuntimeSource = {
     environmentId: string,
     worktreeId: string
   ): PluginTabSnapshotSource | undefined
+  readRemotePublishedLayout?(
+    environmentId: string,
+    worktreeId: string
+  ): PublishedWorkspaceLayout | undefined
   onWorkspaceTabsChanged?: PluginRuntimeDelegate['onWorkspaceTabsChanged']
 }
 
@@ -33,7 +38,9 @@ export function pluginWorkspaceTabsDelegate(
                 // Keyed reads only: listing tabs would refresh every PTY provider.
                 localSnapshot: (id) => runtime.mobileSessionTabsByWorktree?.get(id),
                 remoteSnapshot: (environmentId, id) =>
-                  runtime.readRemoteLayoutWorkspace?.(environmentId, id)
+                  runtime.readRemoteLayoutWorkspace?.(environmentId, id),
+                remotePublishedLayout: (environmentId, id) =>
+                  runtime.readRemotePublishedLayout?.(environmentId, id)
               })
             } catch {
               // A malformed snapshot row must never break the context's other fields.
@@ -54,7 +61,10 @@ export function pluginWorkspaceTabsDelegate(
 /** The delegate's `resolveActiveAgent`; undefined without the stored sessions it reads. */
 export function pluginActiveAgentResolver(
   sessions:
-    | Pick<PluginActiveAgentSources, 'getWorkspaceSession' | 'getRemoteLayoutSnapshotWorkspace'>
+    | Pick<
+        PluginActiveAgentSources,
+        'getWorkspaceSession' | 'getRemoteLayoutSnapshotWorkspace' | 'readPureClientRemoteFocus'
+      >
     | undefined,
   runtime: Pick<OrcaRuntimeService, 'readActiveSessionTab'>,
   agentStatuses: () => readonly PluginAgentStatusRow[]

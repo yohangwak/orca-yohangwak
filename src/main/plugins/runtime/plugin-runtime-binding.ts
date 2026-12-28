@@ -145,7 +145,10 @@ export function bindPluginRuntime(
     | Pick<DispatcherOptions, 'methods' | 'lazyGroups'> = DEFAULT_RPC_DISPATCH_CONFIG,
   lazyGroups?: DispatcherOptions['lazyGroups'],
   sessionsOrRegisterCleanup?:
-    | Pick<PluginActiveAgentSources, 'getWorkspaceSession' | 'getRemoteLayoutSnapshotWorkspace'>
+    | Pick<
+        PluginActiveAgentSources,
+        'getWorkspaceSession' | 'getRemoteLayoutSnapshotWorkspace' | 'readPureClientRemoteFocus'
+      >
     | ((cleanup: () => void) => void),
   registerCleanupArg?: (cleanup: () => void) => void
 ): PluginRuntimeDelegate {

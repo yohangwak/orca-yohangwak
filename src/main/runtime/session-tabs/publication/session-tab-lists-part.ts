@@ -97,7 +97,10 @@ export class SessionTabListsPart implements Lists {
   private readonly workspaceTabObservers: WorkspaceTabObservers
 
   constructor(private readonly deps: SessionTabListsDeps) {
-    this.workspaceTabObservers = new WorkspaceTabObservers(() => deps.host.store)
+    this.workspaceTabObservers = new WorkspaceTabObservers(
+      () => deps.host.store,
+      () => deps.layout.remoteServerLayouts
+    )
     const titleAuthority = () => this.activeScopedTitleAuthority
     this.lists = new HeldTabLists(deps, {
       titleAuthority,
@@ -244,6 +247,10 @@ export class SessionTabListsPart implements Lists {
     worktreeId: string
   ): RemoteLayoutSnapshotWorkspace | undefined {
     return this.workspaceTabObservers.readRemoteLayoutWorkspace(environmentId, worktreeId)
+  }
+
+  readRemotePublishedLayout(environmentId: string, worktreeId: string) {
+    return this.workspaceTabObservers.readRemotePublishedLayout(environmentId, worktreeId)
   }
 
   emitMobileSessionTabsSnapshot(snapshot: RuntimeMobileSessionTabsSnapshot): void {

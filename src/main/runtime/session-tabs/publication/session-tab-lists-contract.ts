@@ -1,6 +1,7 @@
 import type { BrowserTabInfo } from '#shared/browser/runtime/runtime-browser-contracts'
 import type { PersistedMobileClientTabSelections } from '#shared/orca-profiles/persisted-state-types'
 import type { RemoteLayoutSnapshotWorkspace } from '#shared/remote-runtime/session-graph/remote-layout-snapshot'
+import type { PublishedWorkspaceLayout } from '#shared/workspace-layout/published-layout/workspace-layout-published'
 import type {
   RuntimeMobileSessionSnapshotTab,
   RuntimeMobileSessionTerminalTab
@@ -195,6 +196,10 @@ export type SessionTabLists = {
     environmentId: string,
     worktreeId: string
   ): RemoteLayoutSnapshotWorkspace | undefined
+  readRemotePublishedLayout(
+    environmentId: string,
+    worktreeId: string
+  ): PublishedWorkspaceLayout | undefined
   refreshAgentSenderAssociations(): Promise<void>
   getMobileSessionTabsForWorktree(
     worktreeId: string,
