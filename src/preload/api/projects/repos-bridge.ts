@@ -6,6 +6,7 @@ import type {
 } from '../../../shared/repository/repo-types'
 import type { ExecutionHostId } from '../../../shared/execution-host/execution-host'
 import type { PreloadApi } from '../../api-types'
+import { reposProjectOrderApi } from './repos-project-order-bridge'
 
 export const reposApi = {
   list: () => ipcRenderer.invoke('repos:list'),
@@ -28,6 +29,8 @@ export const reposApi = {
   reorder: (args) => ipcRenderer.invoke('repos:reorder', args),
 
   reorderForHost: (args) => ipcRenderer.invoke('repos:reorderForHost', args),
+
+  ...reposProjectOrderApi,
 
   update: (args) => ipcRenderer.invoke('repos:update', args),
 

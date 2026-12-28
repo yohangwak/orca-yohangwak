@@ -2,7 +2,6 @@ import type { AppStoreGet, AppStoreSet } from '../types'
 import type { GlobalSettings } from '../../../../shared/settings/global-settings-types'
 import type { Repo } from '../../../../shared/repository/repo-types'
 import { yieldToEventLoop } from '../../../../shared/concurrency/event-loop-yield'
-import { applyManualRepoOrder } from '../../../../shared/repository/manual-repo-order'
 import { retainValidFilterRepoIds } from './repo-filter-selection'
 import { readRuntimeWorktreeVisibilitySnapshot } from '../slices/settings/worktree-visibility-owner-settings'
 import { getRepoHostIdentity } from '../../../../shared/repository/repo-host-identity'
@@ -38,6 +37,7 @@ import {
   withWslMovedRepoIds,
   withWslMovedSetupScriptDismissals
 } from './wsl-moved-repo-ui-retention'
+import { orderFetchedCatalogRepos, restoreBaseRepoOrder } from './repo-base-order'
 
 export function createRuntimeRepoCatalogActions(
   set: AppStoreSet,
@@ -72,9 +72,15 @@ export function createRuntimeRepoCatalogActions(
             return s
           }
           const collectIcons = prepareCatalogIcons(catalog, s)
-          const result = mergeFetchedRepoCatalog(catalog, s.repos)
+          const previousBaseRepos = restoreBaseRepoOrder(s.repos, s.baseRepoOrderIdentities)
+          const result = mergeFetchedRepoCatalog(catalog, previousBaseRepos)
           const reconciliation = reconcileSupersededSshRepos(result.repos, s)
-          const finalizedRepos = applyManualRepoOrder(reconciliation.repos, s.manualRepoOrder)
+          const { repos: finalizedRepos, orderState } = orderFetchedCatalogRepos(
+            reconciliation.repos,
+            catalog,
+            result.hostId,
+            s
+          )
           const validRepoIds = new Set(finalizedRepos.map((repo) => repo.id))
           const validRepoHostIdentities = new Set(finalizedRepos.map(getRepoHostIdentity))
           const mergedProjectCompatibility = mergeFetchedHostProjectCatalog({
@@ -104,6 +110,7 @@ export function createRuntimeRepoCatalogActions(
           )
           return {
             repos: finalizedRepos,
+            ...orderState,
             ...(repoCatalogByHost === s.repoCatalogByHost ? {} : { repoCatalogByHost }),
             ...(visibilityDefaults === undefined
               ? {}

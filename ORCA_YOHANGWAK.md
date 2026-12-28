@@ -6,10 +6,12 @@ Curated custom build of [stablyai/orca](https://github.com/stablyai/orca) (MIT L
 
 ### Desktop
 
+- `#60402` — Opt-in cross-device canonical sidebar project order sync (`~/.orca/project-order.json`)
 - `#48582` — Native Chat text selection floating Copy button
 - `#62609` — Opt-in Delete Active Workspace shortcut
 - `#39239` — Show setup-script card only when actionable
 - `#49250` — Tab-strip one-click Close button for split panes
+- `#64857` — Opt-in `Close Setup tab on success` setting
 - `#64859` — Expose `activeAgent` in plugin `workspace.readContext` / `workspace.changed` (local, SSH/WSL, paired remote hosts)
 - `#64861` — Expose published desktop tab bar order (`tabs`) in plugin `workspace.readContext` / `workspace.changed`
 

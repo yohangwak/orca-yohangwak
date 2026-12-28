@@ -84,6 +84,15 @@ export async function attachOrcadRuntimeServices(args: {
       engineDownloadsDir: () => getAppEnvironment().getPath('downloads')
     })
   )
+  const { startProjectOrderFileSync } =
+    await import('../../project-order-file/project-order-file-sync')
+  await startProjectOrderFileSync(
+    {
+      homePath: getAppEnvironment().getPath('home'),
+      onCanonicalOrderChanged: () => runtime.parts.events.notifyReposChangedForRemoteClients()
+    },
+    registerCleanup
+  )
   // A headless host dials its own paired servers; one removed by `orca environment rm` must stop.
   const { watchRemovedRuntimeEnvironmentTransports } =
     await import('../../runtime/environments/catalog/runtime-environment-removed-transports')

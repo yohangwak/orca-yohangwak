@@ -240,6 +240,7 @@ export function createWorkParts(
     workspaces
   })
   const workspaceCreation = new WorkspaceCreationsPart({
+    mainSurfaces,
     commands,
     window,
     host,
@@ -247,6 +248,11 @@ export function createWorkParts(
     catalog,
     events,
     ptyHost,
+    sessions,
+    output,
+    layout,
+    tabs,
+    tabClose,
     startupPrompts,
     launches,
     workers,

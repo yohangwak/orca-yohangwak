@@ -30,9 +30,11 @@ import { mergeFetchedReposForHost } from './repo-catalog-identity'
 import { dropWorktreeRowsOfDroppedRepos } from './dropped-repo-worktree-rows'
 import { getRepoHostIdentity } from '../../../../shared/repository/repo-host-identity'
 import { withoutPendingRuntimeRepoRemovals } from './pending-runtime-repo-removals'
+import { listedCanonicalOrder } from './repo-base-order'
 
 export type FetchedRepoCatalog = DeferredCatalogIcons & {
   repos: readonly Repo[]
+  canonicalProjectOrder?: readonly string[]
   projectHostSetupCompatibility: ProjectHostSetupProjection & DeferredCatalogIcons
   hostId: ReturnType<typeof getRuntimeTargetHostId>
   /** This store's repo rows when the request went out; a registration added since is not its to drop. */
@@ -62,6 +64,7 @@ export async function fetchRepoCatalogForTarget(
   const repos = listing.repos.map((row) => adoptFromEndpoint(target, { kind: 'repo', row }))
   return {
     repos,
+    ...listedCanonicalOrder(listing),
     deferredIcons: listing.deferredIcons,
     projectHostSetupCompatibility: projects ?? projectHostSetupProjectionFromRepos(repos),
     hostId: getRuntimeTargetHostId(target),

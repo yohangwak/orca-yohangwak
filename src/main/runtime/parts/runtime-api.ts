@@ -17,6 +17,7 @@ import { TERMINAL_QUERIES_API } from '../terminal/query/terminal-queries-contrac
 import { STRUCTURED_CHAT_HOST_API } from '../session-tabs/chat/structured-chat-host-contract'
 import { CHAT_TABS_API } from '../session-tabs/chat/chat-tabs-contract'
 import { RUNTIME_WORKSPACES_API } from '../workspaces/runtime-workspaces-contract'
+import { WORKSPACE_CREATIONS_API } from '../workspaces/creation/workspace-creations-contract'
 import type { RuntimeParts } from './runtime-part-list'
 
 /** What each part still offers by name on the service, for callers that do not name the part yet. */
@@ -39,7 +40,8 @@ export const RUNTIME_API = {
   queries: TERMINAL_QUERIES_API,
   chatHost: STRUCTURED_CHAT_HOST_API,
   chats: CHAT_TABS_API,
-  workspaces: RUNTIME_WORKSPACES_API
+  workspaces: RUNTIME_WORKSPACES_API,
+  workspaceCreation: WORKSPACE_CREATIONS_API
 } as const satisfies { [Name in keyof RuntimeParts]?: readonly (keyof RuntimeParts[Name])[] }
 
 type Offered = {

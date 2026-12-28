@@ -14,11 +14,14 @@ import {
   requireActiveEnvironment
 } from '../../runtime/client/web-runtime-session'
 import { noopUnsubscribe } from '../web-storage'
+import { createWebProjectOrderEvents } from './web-project-order-events'
 
 export function createReposApi(): NonNullable<Partial<PreloadApi>['repos']> {
+  const projectOrder = createWebProjectOrderEvents()
   return {
     list: async () => {
       const owned = await callRuntimeResultWithOwner<{ repos: Repo[] }>('repo.list')
+      projectOrder.publishListed(owned.result)
       return owned.result.repos.map((repo) => withRuntimeRepoOwner(repo, owned.hostId))
     },
     // A WSL move is a desktop's own; a paired web client never holds the retained local rows.
@@ -101,6 +104,7 @@ export function createReposApi(): NonNullable<Partial<PreloadApi>['repos']> {
       })
       return result.refDetails ?? result.refs.map(legacyBaseRefSearchResult)
     },
+    onProjectOrderFileChanged: projectOrder.subscribe,
     onChanged: () => noopUnsubscribe
   }
 }

@@ -7,6 +7,8 @@ import { brotliDecompressSync } from 'node:zlib'
 const DESKTOP = {
   '지금 보는 채팅 (#64859)': 'resolveActiveAgent',
   '탭 순서 (#64861)': 'readWorkspaceTabRows',
+  'Setup 탭 자동 닫기 (#64857)': 'settings.general.autoCloseSetupTerminal.title',
+  '프로젝트 순서 파일 (#60402)': 'Cannot atomically replace project order file across mount points',
   '작업 폴더 삭제 단축키 (#62609)': 'workspace.deleteActive',
   '커스텀 업데이트 버튼': '--use-prepared'
 }
