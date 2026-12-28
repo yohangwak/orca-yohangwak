@@ -305,6 +305,8 @@ export function watchPluginWorkspaceContext(input: {
     last = null
     focus = null
     checked = false
+    // A read still running belongs to subscribers that left.
+    generation++
   }
   const check = async (): Promise<void> => {
     timer = null
