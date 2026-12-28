@@ -240,7 +240,8 @@ export function findPreparedCustomBuild(
   }
   return {
     available: true,
-    version: tag.replace(/^v/, ''),
+    // Why: the same release rebuilt with our fixes looked like an update that was already installed.
+    version: tag.replace(/^v/, '') + (order === 0 ? `+custom.${sha.slice(0, 12)}` : ''),
     releaseUrl: `https://github.com/stablyai/orca/releases/tag/${tag}`
   }
 }

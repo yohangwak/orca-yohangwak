@@ -2,6 +2,7 @@
 """Merge helpers for the custom updater: pick the upstream commit, and prove our features survived.
 
   target <tag>            earliest upstream/main commit holding every fix shipped in <tag>
+  release-only <tag>      titles of fixes in <tag> that upstream/main does not have, one per line
   tests                   test files we added or changed, one per line
   kept <pre-merge-head> <upstream-target>   fail when the staged merge lost custom code or tests
 """
@@ -36,17 +37,32 @@ def git(*args: str) -> str:
     ).stdout
 
 
-def release_target(tag: str, main: str = 'upstream/main') -> str:
+def match_release(tag: str, main: str = 'upstream/main') -> tuple[str, list[str]]:
+    """The commit to merge, and the titles of release fixes that main does not have."""
     fork = git('merge-base', tag, main).strip()
-    picked = {
-        m[1] for s in git('log', '--format=%s', f'{fork}..{tag}').splitlines() if (m := PR_NUMBER.search(s))
-    }
-    target = fork
-    for line in git('log', '--reverse', '--first-parent', '--format=%H %s', f'{fork}..{main}').splitlines():
-        sha, subject = line.split(' ', 1)
-        if (m := PR_NUMBER.search(subject)) and m[1] in picked:
-            target = sha
-    return target
+    commits = [
+        line.split(' ', 1)
+        for line in git('log', '--reverse', '--first-parent', '--format=%H %s', f'{fork}..{main}').splitlines()
+    ]
+    # A fix pushed straight to the release branch has no PR number of its own, only the same title.
+    position = {}
+    for index, (_, subject) in enumerate(commits):
+        if m := PR_NUMBER.search(subject):
+            position.setdefault(m[0], index)
+        position.setdefault(PR_NUMBER.sub('', subject).strip(), index)
+    last, missing = -1, []
+    for subject in git('log', '--format=%s', f'{fork}..{tag}').splitlines():
+        if subject.startswith('release: '):
+            continue
+        number = PR_NUMBER.search(subject)
+        index = position.get(number[0]) if number else None
+        if index is None:
+            index = position.get(PR_NUMBER.sub('', subject).strip())
+        if index is None:
+            missing.append(subject)
+        else:
+            last = max(last, index)
+    return (commits[last][0] if last >= 0 else fork), missing
 
 
 def our_lines(base: str, tree: str) -> dict[str, set[str]]:
@@ -123,7 +139,9 @@ def lost_features(before_head: str, target: str) -> list[str]:
 def main() -> int:
     match sys.argv[1:]:
         case ['target', tag]:
-            print(release_target(tag))
+            print(match_release(tag)[0])
+        case ['release-only', tag]:
+            print('\n'.join(match_release(tag)[1]))
         case ['tests']:
             print('\n'.join(custom_tests()))
         case ['kept', before_head, target]:

@@ -545,6 +545,12 @@ if [[ "$VERIFY_ONLY" -ne 1 && "$INSTALL_STAGED" -ne 1 && "$USE_READY" -ne 1 && "
   echo "==> Fetching upstream/main..."
   git fetch upstream main "refs/tags/${LATEST_TAG}:refs/tags/${LATEST_TAG}"
   MERGE_TARGET="${ORCA_CUSTOM_MERGE_TARGET:-$(python3 -B "$MERGE_CHECKS" target "$LATEST_TAG")}"
+  RELEASE_ONLY="$(python3 -B "$MERGE_CHECKS" release-only "$LATEST_TAG")"
+  if [[ -n "$RELEASE_ONLY" ]]; then
+    echo "WARN: ${LATEST_TAG} has fixes upstream/main does not have; this build lacks them:" >&2
+    printf '%s\n' "$RELEASE_ONLY" | sed 's/^/  - /' >&2
+    osascript -e "display notification \"공식에만 있는 수정 $(printf '%s\n' "$RELEASE_ONLY" | wc -l | tr -d ' ')개는 빠졌습니다. 업데이트 전에 Claude에게 확인을 맡겨 주세요.\" with title \"Orca Custom ${LATEST_TAG}\"" >/dev/null 2>&1 || true
+  fi
   if git merge-base --is-ancestor "$MERGE_TARGET" HEAD; then
     echo "==> my-orca already contains everything in ${LATEST_TAG}."
     if ! verify_and_commit_merge "$LATEST_TAG"; then
