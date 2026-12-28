@@ -122,8 +122,11 @@ on_exit() {
   local rc=$? reason
   if [[ "$PREPARE" -eq 1 && "$rc" -ne 0 ]]; then
     printf '%s %s %s\n' "$ATTEMPT_KEY" "$((FAILED_COUNT + 1))" "$(date +%s)" > "$FAILED_FILE"
-    reason="$(sed -n 's/^ERROR: //p' "$RUN_LOG" | tail -n 1 | cut -c1-150 | tr -d '"\\')"
-    osascript -e "display notification \"${reason:-로그를 확인해 주세요}\" with title \"Orca Custom ${LATEST_TAG} 미리 준비 실패\" subtitle \"지금 쓰는 버전은 그대로입니다\"" >/dev/null 2>&1 || true
+    # The first two failures retry by themselves.
+    if [[ "$FAILED_COUNT" -ge 2 ]]; then
+      reason="$(sed -n 's/^ERROR: //p' "$RUN_LOG" | tail -n 1 | cut -c1-150 | tr -d '"\\')"
+      osascript -e "display notification \"${reason:-로그를 확인해 주세요}\" with title \"Orca Custom ${LATEST_TAG} 미리 준비 실패\" subtitle \"지금 쓰는 버전은 그대로입니다\"" >/dev/null 2>&1 || true
+    fi
   fi
   [[ "$(cat "${LOCK_DIR}/pid" 2>/dev/null || true)" != "$$" ]] || rm -rf "$LOCK_DIR"
 }
@@ -359,7 +362,7 @@ verify_merge_tree() {
   done < <(python3 -B "$MERGE_CHECKS" tests)
 
   local names=(kept typecheck mobile rpc lint tests mobile-tests) pids=()
-  python3 -B "$MERGE_CHECKS" kept "$PRE_SYNC_HEAD" "$MERGE_TARGET" >"$dir/kept" 2>&1 & pids+=($!)
+  python3 -B "$MERGE_CHECKS" kept "$KEPT_FROM" "$MERGE_TARGET" >"$dir/kept" 2>&1 & pids+=($!)
   pnpm run typecheck >"$dir/typecheck" 2>&1 & pids+=($!)
   pnpm -C mobile typecheck >"$dir/mobile" 2>&1 & pids+=($!)
   pnpm run verify:rpc-params-catalog >"$dir/rpc" 2>&1 & pids+=($!)
@@ -420,7 +423,7 @@ resolve_merge_with_ai() {
   echo "==> Resolving merge conflicts with agy (gemini-4-neon-high subscription, ${target_tag}):"
   printf '  - %s\n' "${conflicts[@]}"
 
-  if ! run_ai_resolver --target-tag "$target_tag"; then
+  if ! run_ai_resolver --target-tag "$target_tag" "${@:2}"; then
     return 1
   fi
 
@@ -457,7 +460,7 @@ resolve_merge_with_ai() {
 }
 
 verify_and_commit_merge() {
-  local target_tag="$1"
+  local target_tag="$1" fix_message="${2:-chore(custom): fix checks for $1}"
   local verify_err_log
   verify_err_log="$(mktemp "${TMPDIR:-/tmp}/my-orca-merge-verify.XXXXXX")"
   local fix_pass=0
@@ -480,8 +483,42 @@ verify_and_commit_merge() {
   if git rev-parse -q --verify MERGE_HEAD >/dev/null; then
     git commit -m "Merge upstream/main (${target_tag}) into my-orca" || return 1
   elif ! git diff --cached --quiet; then
-    git commit -m "chore(custom): fix checks for ${target_tag}" || return 1
+    git commit -m "$fix_message" || return 1
   fi
+}
+
+# Some releases ship a fix upstream/main does not have. We carry it for that release only:
+# it comes out before the next merge, so our code never drifts from upstream over it.
+drop_stale_release_only() {
+  local commit shas
+  read -r commit shas <<< "$(python3 -B "$MERGE_CHECKS" active-pick)" || true
+  HAS_RELEASE_ONLY="$shas"
+  [[ -n "$commit" && "$shas" != "$RELEASE_ONLY_SHAS" ]] || return 0
+  echo "==> Removing the fixes carried only for the previous release..."
+  if git revert --no-commit "$commit" \
+    && git commit -q --allow-empty -m "chore(custom): drop fixes carried for the previous release" -m "Release-only-dropped: ${commit}"; then
+    HAS_RELEASE_ONLY=""
+    KEPT_FROM="$(git rev-parse HEAD)"
+  else
+    git reset -q --hard "$PRE_SYNC_HEAD"
+    echo "WARN: could not remove ${commit:0:12}; it stays." >&2
+  fi
+}
+
+apply_release_only() {
+  [[ -n "$RELEASE_ONLY_SHAS" && -z "$HAS_RELEASE_ONLY" ]] || return 0
+  local sha trailers=""
+  KEPT_FROM="$(git rev-parse HEAD)"
+  echo "==> Adding fixes only ${LATEST_TAG} has:"
+  sed 's/^/  - /' <<< "$RELEASE_ONLY"
+  for sha in $RELEASE_ONLY_SHAS; do
+    trailers+="Release-only: ${sha}"$'\n'
+    git cherry-pick --no-commit "$sha" && continue
+    [[ "$AI_RESOLVE" -eq 1 && -n "$(git diff --name-only --diff-filter=U)" ]] || return 1
+    resolve_merge_with_ai "$LATEST_TAG" --picked-commit "$sha" || return 1
+  done
+  ! git diff --cached --quiet || return 0
+  verify_and_commit_merge "$LATEST_TAG" "fix(custom): carry fixes only ${LATEST_TAG} has"$'\n\n'"${trailers}"
 }
 
 USE_READY=0
@@ -538,6 +575,7 @@ else
 fi
 
 PRE_SYNC_HEAD="$(git rev-parse HEAD)"
+KEPT_FROM="$PRE_SYNC_HEAD"
 DID_SYNC_MERGE=0
 MERGE_TARGET=""
 
@@ -546,11 +584,8 @@ if [[ "$VERIFY_ONLY" -ne 1 && "$INSTALL_STAGED" -ne 1 && "$USE_READY" -ne 1 && "
   git fetch upstream main "refs/tags/${LATEST_TAG}:refs/tags/${LATEST_TAG}"
   MERGE_TARGET="${ORCA_CUSTOM_MERGE_TARGET:-$(python3 -B "$MERGE_CHECKS" target "$LATEST_TAG")}"
   RELEASE_ONLY="$(python3 -B "$MERGE_CHECKS" release-only "$LATEST_TAG")"
-  if [[ -n "$RELEASE_ONLY" ]]; then
-    echo "WARN: ${LATEST_TAG} has fixes upstream/main does not have; this build lacks them:" >&2
-    printf '%s\n' "$RELEASE_ONLY" | sed 's/^/  - /' >&2
-    osascript -e "display notification \"공식에만 있는 수정 $(printf '%s\n' "$RELEASE_ONLY" | wc -l | tr -d ' ')개는 빠졌습니다. 업데이트 전에 Claude에게 확인을 맡겨 주세요.\" with title \"Orca Custom ${LATEST_TAG}\"" >/dev/null 2>&1 || true
-  fi
+  RELEASE_ONLY_SHAS="$(awk 'NF {printf "%s%s", s, $1; s=" "}' <<< "$RELEASE_ONLY")"
+  drop_stale_release_only
   if git merge-base --is-ancestor "$MERGE_TARGET" HEAD; then
     echo "==> my-orca already contains everything in ${LATEST_TAG}."
     if ! verify_and_commit_merge "$LATEST_TAG"; then
@@ -581,6 +616,11 @@ if [[ "$VERIFY_ONLY" -ne 1 && "$INSTALL_STAGED" -ne 1 && "$USE_READY" -ne 1 && "
       exit 1
     fi
     DID_SYNC_MERGE=1
+  fi
+  if ! apply_release_only; then
+    echo "WARN: building without them (${AI_FAIL_REASON:-they do not apply})." >&2
+    git reset -q --hard "$KEPT_FROM"
+    git clean -fdq -- src mobile config
   fi
 fi
 

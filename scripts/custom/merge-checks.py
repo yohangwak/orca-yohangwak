@@ -2,7 +2,8 @@
 """Merge helpers for the custom updater: pick the upstream commit, and prove our features survived.
 
   target <tag>            earliest upstream/main commit holding every fix shipped in <tag>
-  release-only <tag>      titles of fixes in <tag> that upstream/main does not have, one per line
+  release-only <tag>      fixes in <tag> that upstream/main does not have, oldest first (`<sha> <title>`)
+  active-pick             our commit that carries such fixes now, then their shas; empty when none
   tests                   test files we added or changed, one per line
   kept <pre-merge-head> <upstream-target>   fail when the staged merge lost custom code or tests
 """
@@ -38,7 +39,7 @@ def git(*args: str) -> str:
 
 
 def match_release(tag: str, main: str = 'upstream/main') -> tuple[str, list[str]]:
-    """The commit to merge, and the titles of release fixes that main does not have."""
+    """The commit to merge, and the release fixes main does not have."""
     fork = git('merge-base', tag, main).strip()
     commits = [
         line.split(' ', 1)
@@ -51,7 +52,8 @@ def match_release(tag: str, main: str = 'upstream/main') -> tuple[str, list[str]
             position.setdefault(m[0], index)
         position.setdefault(PR_NUMBER.sub('', subject).strip(), index)
     last, missing = -1, []
-    for subject in git('log', '--format=%s', f'{fork}..{tag}').splitlines():
+    for line in git('log', '--reverse', '--no-merges', '--format=%H %s', f'{fork}..{tag}').splitlines():
+        subject = line.split(' ', 1)[1]
         if subject.startswith('release: '):
             continue
         number = PR_NUMBER.search(subject)
@@ -59,10 +61,24 @@ def match_release(tag: str, main: str = 'upstream/main') -> tuple[str, list[str]
         if index is None:
             index = position.get(PR_NUMBER.sub('', subject).strip())
         if index is None:
-            missing.append(subject)
+            missing.append(line)
         else:
             last = max(last, index)
     return (commits[last][0] if last >= 0 else fork), missing
+
+
+def active_pick(main: str = 'upstream/main') -> str:
+    fields = '%H%x09%(trailers:key=Release-only,valueonly,separator=%x20)%x09%(trailers:key=Release-only-dropped,valueonly)'
+    dropped = set()
+    for line in git('log', f'--format={fields}', f'{main}..HEAD').splitlines():
+        if line.count('\t') != 2:
+            continue
+        commit, picked, drops = line.split('\t')
+        if drops:
+            dropped.add(drops.strip())
+        elif picked and commit not in dropped:
+            return f'{commit} {picked}'
+    return ''
 
 
 def our_lines(base: str, tree: str) -> dict[str, set[str]]:
@@ -142,6 +158,8 @@ def main() -> int:
             print(match_release(tag)[0])
         case ['release-only', tag]:
             print('\n'.join(match_release(tag)[1]))
+        case ['active-pick']:
+            print(active_pick())
         case ['tests']:
             print('\n'.join(custom_tests()))
         case ['kept', before_head, target]:

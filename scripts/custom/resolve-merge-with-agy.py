@@ -72,16 +72,16 @@ def git(repo_dir: Path, *args: str) -> str:
     ).stdout
 
 
-def merge_context(repo_dir: Path, conflicts: list[str]) -> str:
+def merge_context(repo_dir: Path, conflicts: list[str], theirs: str) -> str:
     """What we changed in each file, and where upstream moved the code of files it deleted."""
-    base = git(repo_dir, 'merge-base', 'HEAD', 'MERGE_HEAD').strip()
+    base = git(repo_dir, 'merge-base', 'HEAD', theirs).strip()
     parts, room = [], MAX_CONTEXT_CHARS
     for name in conflicts:
         ours = git(repo_dir, 'diff', '--no-ext-diff', '-U2', base, 'HEAD', '--', name)[:MAX_FILE_DIFF_CHARS]
         note = ''
-        if not git(repo_dir, 'ls-tree', 'MERGE_HEAD', '--', name):
+        if not git(repo_dir, 'ls-tree', theirs, '--', name):
             removal = git(
-                repo_dir, 'log', '-1', '--no-renames', '--diff-filter=D', '--format=%h %s', f'{base}..MERGE_HEAD', '--', name
+                repo_dir, 'log', '-1', '--no-renames', '--diff-filter=D', '--format=%h %s', f'{base}..{theirs}', '--', name
             ).strip()
             added = (
                 git(repo_dir, 'show', '--no-renames', '--diff-filter=A', '--name-only', '--format=', removal.split()[0])
@@ -116,6 +116,7 @@ def build_prompt(
     target_tag: str,
     conflicts: list[str],
     fix_errors_text: str | None = None,
+    picked_commit: str | None = None,
 ) -> str:
     if fix_errors_text is not None:
         if len(fix_errors_text) > 12000:
@@ -136,10 +137,17 @@ def build_prompt(
             'Only edit/write files — do NOT run shell or git commands (the outer script will stage, re-verify, and commit).\n'
             'When finished, reply concisely listing the files you edited.'
         )
-    context = merge_context(repo_dir, conflicts)
+    context = merge_context(repo_dir, conflicts, picked_commit or 'MERGE_HEAD')
+    doing = f'mid-merge with upstream/main ({target_tag}).'
+    if picked_commit:
+        title = git(repo_dir, 'log', '-1', '--format=%s', picked_commit).strip()
+        doing = (
+            f'cherry-picking a fix that shipped only in the official release {target_tag}: "{title}".\n'
+            'The incoming side is that fix: apply what it does, on top of the newer code already here.'
+        )
     files_list = '\n'.join(f'- {f}' for f in conflicts)
     return (
-        f'You are in {repo_dir} on branch my-orca mid-merge with upstream/main ({target_tag}).\n'
+        f'You are in {repo_dir} on branch my-orca {doing}\n'
         f'Unmerged conflicted files:\n{files_list}\n\n'
         'Resolve ALL git conflict markers (<<<<<<<, =======, >>>>>>>) in the unmerged files above.\n'
         'Preserve BOTH upstream/main changes AND our my-orca custom PRs/patches '
@@ -213,6 +221,7 @@ def main() -> int:
     parser.add_argument('--repo-dir', type=Path, required=True)
     parser.add_argument('--target-tag', required=True)
     parser.add_argument('--fix-errors-file', type=Path, default=None)
+    parser.add_argument('--picked-commit', default=None, help='the release-only fix being cherry-picked')
     parser.add_argument('--model', default=MODEL)
     parser.add_argument('--timeout-min', type=float, default=20)
     args = parser.parse_args()
@@ -257,7 +266,7 @@ def main() -> int:
         if stop:
             raise agy.Failure(4, '중단 신호를 받았습니다')
 
-    prompt = build_prompt(repo_dir, args.target_tag, conflicts, fix_errors_text)
+    prompt = build_prompt(repo_dir, args.target_tag, conflicts, fix_errors_text, args.picked_commit)
     began = time.monotonic()
     text = None
     for attempt in range(1, MAX_ATTEMPTS + 1):
