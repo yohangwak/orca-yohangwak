@@ -23,6 +23,7 @@ import { useMobileColors } from '../../theme/use-mobile-color-scheme'
 import { BOTTOM_DRAWER_EASING } from '../bottom-drawer/bottom-drawer-constants'
 import { MobileSearchField } from '../controls/MobileSearchField'
 import { useMobileDictationClearance } from '../../dictation/mobile-dictation-host-context'
+import { useRouteShown } from '../../navigation/route-shown'
 import { MENU_SHADOW } from '../../ui/theme/ui-theme'
 
 const FADE_TOP_HEIGHT = 36
@@ -109,13 +110,15 @@ export function BottomSearchBar({
   accessibilityLabel,
   inSheet = false,
   grouped = false,
-  hidden = false,
+  hidden: hiddenProp = false,
   prominent = false
 }: BottomSearchBarProps) {
   const colors = useMobileColors()
   const styles = useThemedStyles(stylesSheet)
   const t = useMobileTranslation()
   const insets = useSafeAreaInsets()
+  const routeShown = useRouteShown()
+  const hidden = hiddenProp || (!inSheet && !routeShown)
   const rawKeyboardHeight = useWindowBottomKeyboardHeight(aboveNavigationBar ? 0 : insets.bottom)
   const keyboardHeight = hidden ? 0 : rawKeyboardHeight
   const keyboardUp = keyboardHeight > 0
