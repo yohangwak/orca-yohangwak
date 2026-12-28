@@ -13,7 +13,7 @@ import sys
 # Where each feature plugs into upstream code; a match in the file that defines it proves nothing.
 FEATURE_HOOKS = {
     '선택 글 복사 버튼 (#48582)': ['<SelectionCopyButton'],
-    '나눈 창 X 로 닫기 (#49250)': ['<TabGroupPaneCloseButton'],
+    '나눈 창 X 로 닫기 (#49250)': [r'aria-label=\{closeLabel\}'],
     '빈 설정 카드 숨김 (#39239)': [r'!isSetupScriptPromptActionable\('],
     '폰 프로젝트 검색 (#47694)': [r'= usePickerListSearch\('],
     '폰 최근 프로젝트 (#47695)': [r'= useNewWorkspaceProjectPicker\('],

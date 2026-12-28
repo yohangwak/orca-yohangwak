@@ -12,8 +12,6 @@ import { useTranslate } from '@/i18n/use-translate'
 import { useNativeChatQuickCommandsMenu } from '../../native-chat/pane/actions/use-native-chat-quick-commands-menu'
 import { focusStripActionsReturnTarget } from './strip-actions-return-focus'
 import { isGroupFocusedInStore } from './is-group-focused-in-store'
-import { TabGroupPaneCloseButton } from './TabGroupPaneCloseButton'
-import { usePaneCloseButtonFocus } from './use-pane-close-button-focus'
 import { TabWindowMenuItems } from '../../tab-bar/pane-actions/TabWindowMenuItems'
 import { useTabWindowMenuModel } from '../../tab-bar/pane-actions/tab-window-menu-model'
 
@@ -92,7 +90,6 @@ export function TabGroupPaneActionsMenu({
   const setOpen = onControlledOpenChange ?? setUncontrolledOpen
   const [offerQuickCommandsSubmenu, setOfferQuickCommandsSubmenu] = useState(false)
   const triggerRef = useRef<HTMLButtonElement>(null)
-  const { closeButtonRef, ...paneCloseFocus } = usePaneCloseButtonFocus(triggerRef)
   const quickCommands = useNativeChatQuickCommandsMenu(
     hasQuickCommandsTarget ? { worktreeId, groupId } : undefined,
     () => setOpen(false),
@@ -102,7 +99,6 @@ export function TabGroupPaneActionsMenu({
       requestAnimationFrame(() =>
         focusStripActionsReturnTarget({
           trigger: triggerRef.current,
-          fallback: closeButtonRef.current,
           stillOwned: () => isGroupFocusedInStore(worktreeId, groupId)
         })
       )
@@ -111,7 +107,6 @@ export function TabGroupPaneActionsMenu({
   )
   const handleOpenChange = (next: boolean): void => {
     // Why: the menu renders in a portal, so check the strip's container-query result when it opens.
-    paneCloseFocus.onOpenChange(next)
     setOfferQuickCommandsSubmenu(next ? isSlotHidden(quickCommandsSlotRef.current) : false)
     setOpen(next)
   }
@@ -148,11 +143,36 @@ export function TabGroupPaneActionsMenu({
     return () => observer.disconnect()
   }, [open, setOpen, quickCommandsSlotRef])
 
+  const closeLabel = t(
+    'auto.components.tab.group.TabGroupPanel.closePaneColumn',
+    'Close split pane'
+  )
+
   return (
     <>
-      {/* Why: surface Close directly on split panes so closing a split column is one click without opening ⋯. */}
+      {/* Why: one click closes a split pane; it gives way before Command does, and ⋯ still offers it. */}
       {onCloseGroup ? (
-        <TabGroupPaneCloseButton buttonRef={closeButtonRef} onCloseGroup={onCloseGroup} />
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              aria-label={closeLabel}
+              onClick={(event) => {
+                event.stopPropagation()
+                onCloseGroup()
+              }}
+              className="my-auto flex size-6 shrink-0 items-center justify-center gap-1 rounded-md text-muted-foreground hover:bg-accent/50 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent @min-[481px]/tab-strip:w-auto @min-[481px]/tab-strip:px-1.5 @max-[189px]/tab-strip:hidden group-has-[[data-pinned-home-with-strip]]/tab-strip-row:@max-[229px]/tab-strip:hidden"
+            >
+              <X className="size-4 @min-[481px]/tab-strip:size-3.5" />
+              <span className="text-[12px] font-medium @max-[480px]/tab-strip:hidden">
+                {closeLabel}
+              </span>
+            </button>
+          </TooltipTrigger>
+          <TooltipContent side="bottom" sideOffset={6}>
+            {closeLabel}
+          </TooltipContent>
+        </Tooltip>
       ) : null}
       <Tooltip>
         <DropdownMenu modal={false} open={open} onOpenChange={handleOpenChange}>
@@ -176,12 +196,10 @@ export function TabGroupPaneActionsMenu({
             align="end"
             side="bottom"
             sideOffset={4}
-            onInteractOutside={paneCloseFocus.onInteractOutside}
             onCloseAutoFocus={(event) => {
               if (!isFocused || triggerRef.current?.checkVisibility?.() === false) {
                 event.preventDefault()
               }
-              paneCloseFocus.onCloseAutoFocus(event, isFocused)
             }}
           >
             <PaneActionsMenuBody
