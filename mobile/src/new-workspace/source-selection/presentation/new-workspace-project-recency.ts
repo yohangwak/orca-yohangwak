@@ -9,7 +9,7 @@ import type {
   PickerListItem,
   PickerListSection
 } from '../../../components/sheets/picker-list-entries'
-import type { getNewWorkspaceRunTarget } from './new-workspace-project-targets'
+import { getCheckoutOptionId, type getNewWorkspaceRunTarget } from './new-workspace-project-targets'
 
 /** Below this count a project list is scannable without section headers; matches desktop ProjectCombobox. */
 export const PROJECT_PICKER_SECTION_THRESHOLD = 6
@@ -57,21 +57,24 @@ export function getRecentNewWorkspaceProjectIds<
       }
     }
   }
-  const latestByProjectId = new Map<string, number>()
+  const optionIds = new Set(options.map((option) => option.id))
+  const latestByOptionId = new Map<string, number>()
   for (const repo of repos) {
-    const projectId = getProjectIdentityKey(repo)
+    // A clone with its own row ranks by its own activity, not its project's.
+    const checkoutId = getCheckoutOptionId(repo)
+    const optionId = optionIds.has(checkoutId) ? checkoutId : getProjectIdentityKey(repo)
     for (const row of rowsByRepoId.get(repo.id) ?? []) {
       const at = row.lastActivityAt ?? 0
-      if (isActivityOfRepo(row, repo) && at > (latestByProjectId.get(projectId) ?? 0)) {
-        latestByProjectId.set(projectId, at)
+      if (isActivityOfRepo(row, repo) && at > (latestByOptionId.get(optionId) ?? 0)) {
+        latestByOptionId.set(optionId, at)
       }
     }
   }
-  const active = options.filter((option) => (latestByProjectId.get(option.id) ?? 0) > 0)
+  const active = options.filter((option) => (latestByOptionId.get(option.id) ?? 0) > 0)
   active.sort((a, b) =>
     compareRecentRank(
-      { hasActivity: true, ts: latestByProjectId.get(a.id) ?? 0 },
-      { hasActivity: true, ts: latestByProjectId.get(b.id) ?? 0 }
+      { hasActivity: true, ts: latestByOptionId.get(a.id) ?? 0 },
+      { hasActivity: true, ts: latestByOptionId.get(b.id) ?? 0 }
     )
   )
   return active.map((option) => option.id)
