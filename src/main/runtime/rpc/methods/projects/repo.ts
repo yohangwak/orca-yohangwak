@@ -58,7 +58,7 @@ export const REPO_METHODS = [
         .listVisibleRepos()
         .filter((repo) => !listed || listed.has(repo.id))
         .map((repo) => projectRepoVisibilityForClient(repo, context))
-      const { repos: orderedRepos, canonicalProjectOrder } = projectReposWithActiveCanonicalOrder(
+      const { repos: orderedRepos, ...fileOrder } = projectReposWithActiveCanonicalOrder(
         repos,
         Boolean(listed)
       )
@@ -69,7 +69,7 @@ export const REPO_METHODS = [
       )
       const reply = {
         repos: rows,
-        canonicalProjectOrder,
+        ...fileOrder,
         ...icons,
         // Image icons' ids for sidebarInputs.repoIcons: a phone draws no https image itself.
         repoIconIds: listed

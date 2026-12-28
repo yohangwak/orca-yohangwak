@@ -35,6 +35,7 @@ import { listedCanonicalOrder } from './repo-base-order'
 export type FetchedRepoCatalog = DeferredCatalogIcons & {
   repos: readonly Repo[]
   canonicalProjectOrder?: readonly string[]
+  canonicalProjectOrderActive?: boolean
   projectHostSetupCompatibility: ProjectHostSetupProjection & DeferredCatalogIcons
   hostId: ReturnType<typeof getRuntimeTargetHostId>
   /** This store's repo rows when the request went out; a registration added since is not its to drop. */

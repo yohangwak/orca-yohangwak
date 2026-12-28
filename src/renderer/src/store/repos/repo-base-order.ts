@@ -172,10 +172,13 @@ export function placeAddedRepo(state: RepoOrderState, repo: Repo): OrderedRepos 
 /** Orders a fetched catalog; a web client also follows the server's file order, else its row order. */
 export function orderFetchedCatalogRepos(
   reconciledRepos: readonly Repo[],
-  catalog: Pick<FetchedRepoCatalog, 'repos' | 'canonicalProjectOrder'>,
+  catalog: Pick<
+    FetchedRepoCatalog,
+    'repos' | 'canonicalProjectOrder' | 'canonicalProjectOrderActive'
+  >,
   fetchedHostId: ExecutionHostId,
   state: Omit<RepoOrderState, 'baseRepoOrderIdentities' | 'canonicalProjectOrder'> &
-    Pick<AppState, 'canonicalProjectOrder'>
+    Pick<AppState, 'canonicalProjectOrder' | 'canonicalProjectOrderActive'>
 ): {
   repos: readonly Repo[]
   orderState: Pick<AppState, 'baseRepoOrderIdentities'> &
@@ -186,6 +189,7 @@ export function orderFetchedCatalogRepos(
     web && catalog.canonicalProjectOrder !== undefined
       ? normalizeCanonicalProjectOrder(catalog.canonicalProjectOrder)
       : null
+  const webActive = catalog.canonicalProjectOrderActive ?? false
   const effectiveCanonical = webCanonical ?? state.canonicalProjectOrder
   const serverBaseHostId =
     web && catalog.repos.length > 0 ? getRepoExecutionHostId(catalog.repos[0]!) : fetchedHostId
@@ -203,10 +207,11 @@ export function orderFetchedCatalogRepos(
     orderState: {
       baseRepoOrderIdentities,
       ...(webCanonical !== null &&
-      !canonicalProjectOrdersEqual(state.canonicalProjectOrder, webCanonical)
+      (state.canonicalProjectOrderActive !== webActive ||
+        !canonicalProjectOrdersEqual(state.canonicalProjectOrder, webCanonical))
         ? {
             canonicalProjectOrder: webCanonical,
-            canonicalProjectOrderActive: webCanonical.length > 0
+            canonicalProjectOrderActive: webActive
           }
         : {})
     }
@@ -216,8 +221,17 @@ export function orderFetchedCatalogRepos(
 /** The file order a `repo.list` answer carries, if the server sent one. */
 export function listedCanonicalOrder(listing: object): {
   canonicalProjectOrder?: readonly string[]
+  canonicalProjectOrderActive?: boolean
 } {
-  return 'canonicalProjectOrder' in listing && Array.isArray(listing.canonicalProjectOrder)
-    ? { canonicalProjectOrder: listing.canonicalProjectOrder }
-    : {}
+  if (!('canonicalProjectOrder' in listing) || !Array.isArray(listing.canonicalProjectOrder)) {
+    return {}
+  }
+  return {
+    canonicalProjectOrder: listing.canonicalProjectOrder,
+    // An empty file counts as active, so a web drag can seed it; older hosts send only the list.
+    canonicalProjectOrderActive:
+      'canonicalProjectOrderActive' in listing
+        ? listing.canonicalProjectOrderActive === true
+        : listing.canonicalProjectOrder.length > 0
+  }
 }

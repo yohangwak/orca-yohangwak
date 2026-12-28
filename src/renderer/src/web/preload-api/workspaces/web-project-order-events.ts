@@ -1,4 +1,5 @@
 import type { ProjectOrderFileState } from '../../../../../shared/project-order-file/canonical-project-order'
+import { listedCanonicalOrder } from '@/store/repos/repo-base-order'
 
 /** A web client has no order file: the order `repo.list` carries stands in for its change events. */
 export function createWebProjectOrderEvents() {
@@ -7,14 +8,15 @@ export function createWebProjectOrderEvents() {
 
   return {
     publishListed(listing: object): void {
-      if (!('canonicalProjectOrder' in listing) || !Array.isArray(listing.canonicalProjectOrder)) {
+      const { canonicalProjectOrder: projects, canonicalProjectOrderActive: active = false } =
+        listedCanonicalOrder(listing)
+      if (!projects) {
         return
       }
-      const projects: readonly string[] = listing.canonicalProjectOrder
       revision += 1
       const nextState: ProjectOrderFileState = {
-        status: projects.length > 0 ? 'ok' : 'missing',
-        exists: projects.length > 0,
+        status: active ? 'ok' : 'missing',
+        exists: active,
         projects,
         revision
       }

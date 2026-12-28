@@ -386,11 +386,14 @@ describe('web repos api', () => {
     await repos.list!()
     webList.result = { repos: [], canonicalProjectOrder: [] }
     await repos.list!()
+    webList.result = { repos: [], canonicalProjectOrder: [], canonicalProjectOrderActive: true }
+    await repos.list!()
     unsubscribe()
     await repos.list!()
     expect(seen).toEqual([
       { status: 'ok', exists: true, projects: ['folder:a'], revision: 1 },
-      { status: 'missing', exists: false, projects: [], revision: 2 }
+      { status: 'missing', exists: false, projects: [], revision: 2 },
+      { status: 'ok', exists: true, projects: [], revision: 3 }
     ])
   })
 })
