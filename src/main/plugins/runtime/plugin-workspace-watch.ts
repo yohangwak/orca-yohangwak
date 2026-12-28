@@ -156,8 +156,12 @@ export function watchPluginFocusSources(
     if (!focus) {
       return
     }
-    const { activeAgent } = readActiveAgent(input.delegate, focus, focus.terminals)
-    if (JSON.stringify(activeAgent) !== focus.activeAgent) {
+    const { activeAgent, target } = readActiveAgent(input.delegate, focus, focus.terminals)
+    // Why the target too: two plain shells can read the same, and later changes name the new pane.
+    if (
+      JSON.stringify(activeAgent) !== focus.activeAgent ||
+      JSON.stringify(target) !== JSON.stringify(focus.target)
+    ) {
       void watcher.check()
     }
   }
