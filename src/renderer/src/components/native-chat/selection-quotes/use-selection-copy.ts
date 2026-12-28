@@ -8,6 +8,7 @@ export function useSelectionCopy<Offer extends { text: string; copied?: boolean;
   setRequest: Dispatch<SetStateAction<Offer | null>>
 ): (offer: Offer, readCopyText: (root: HTMLElement) => string) => Promise<void> {
   const copiedTimerRef = useRef<number>(undefined)
+  const copyAttemptRef = useRef(0)
   // Why: a Copy write resolves after later renders; it must see the offer showing now.
   const currentRequestRef = useRef<Offer | null>(null)
   useEffect(() => {
@@ -22,7 +23,8 @@ export function useSelectionCopy<Offer extends { text: string; copied?: boolean;
     // Why: the write is async; a newer offer (another anchor) must not be touched.
     const stillOffered = (current: Offer | null): current is Offer =>
       current?.anchor === offer.anchor
-    // Why: an earlier Copy's timer would close the offer before this write reports back.
+    // Why: writes can overlap; only the latest Copy may report back or close the offer.
+    const attempt = ++copyAttemptRef.current
     window.clearTimeout(copiedTimerRef.current)
     let failed = false
     try {
@@ -30,8 +32,8 @@ export function useSelectionCopy<Offer extends { text: string; copied?: boolean;
     } catch {
       failed = true
     }
-    // A newer offer owns the popover and its close timer now.
-    if (!stillOffered(currentRequestRef.current)) {
+    // A newer offer or Copy owns the popover and its close timer now.
+    if (attempt !== copyAttemptRef.current || !stillOffered(currentRequestRef.current)) {
       return
     }
     if (failed) {
@@ -39,7 +41,6 @@ export function useSelectionCopy<Offer extends { text: string; copied?: boolean;
       return
     }
     setRequest((current) => (stillOffered(current) ? { ...current, copied: true } : current))
-    window.clearTimeout(copiedTimerRef.current)
     copiedTimerRef.current = window.setTimeout(
       () => setRequest((current) => (stillOffered(current) ? null : current)),
       COPIED_FEEDBACK_MS

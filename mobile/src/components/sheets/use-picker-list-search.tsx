@@ -1,5 +1,5 @@
-import { useMemo, useState, type ComponentType, type ReactElement } from 'react'
-import { Text, View } from 'react-native'
+import { useMemo, useRef, useState, type ComponentType, type ReactElement } from 'react'
+import { Text, View, type FlatList } from 'react-native'
 import { useMobileTranslation } from '../../i18n/use-mobile-translation'
 import { radii, spacing, type } from '../../theme/mobile-theme'
 import { themedStyleSheet, useThemedStyles } from '../../theme/themed-styles'
@@ -33,6 +33,7 @@ export function usePickerListSearch<T extends PickerListItem>({
   const t = useMobileTranslation()
   const styles = useThemedStyles(stylesSheet)
   const [query, setQuery] = useState('')
+  const listRef = useRef<FlatList<PickerListEntry<T>>>(null)
   const wantsSearch = searchPlaceholder !== undefined && items.length >= PICKER_SEARCH_MIN_ITEMS
   // Upgrade to searchable if late-arriving items cross the threshold while open, but never drop an open search input.
   const [searchable, setSearchable] = useState(wantsSearch)
@@ -56,6 +57,7 @@ export function usePickerListSearch<T extends PickerListItem>({
   }, [hasQuery, items, query, searchable, sections])
 
   return {
+    listRef,
     searchable,
     entries,
     compactListStyle: styles.listCompactSearch,
@@ -64,7 +66,11 @@ export function usePickerListSearch<T extends PickerListItem>({
         <View style={styles.search}>
           <MobileSearchField
             value={query}
-            onChangeText={setQuery}
+            onChangeText={(next) => {
+              setQuery(next)
+              // The best matches come first; an old scroll offset would hide them.
+              listRef.current?.scrollToOffset({ offset: 0, animated: false })
+            }}
             placeholder={searchPlaceholder}
           />
         </View>
@@ -80,7 +86,13 @@ export function usePickerListSearch<T extends PickerListItem>({
       (renderRow: (info: { item: T }) => ReactElement) =>
       ({ item: entry }: { item: PickerListEntry<T> }) => {
         if (entry.kind === 'header') {
-          return <SectionHeader title={entry.title} first={entry.first} />
+          return (
+            <SectionHeader
+              title={entry.title}
+              accessibilityLabel={entry.title}
+              first={entry.first}
+            />
+          )
         }
         return (
           <View

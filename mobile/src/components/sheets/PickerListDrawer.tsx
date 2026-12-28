@@ -9,7 +9,7 @@ import {
 import { FlatList, StyleSheet, Text, View } from 'react-native'
 import { Plus } from 'lucide-react-native'
 
-import { spacing, type } from '../../theme/mobile-theme'
+import { radii, spacing, type } from '../../theme/mobile-theme'
 import { themedStyleSheet, useThemedStyles } from '../../theme/themed-styles'
 import { useMobileColorScheme, useMobileColors } from '../../theme/use-mobile-color-scheme'
 import { BottomDrawer } from '../bottom-drawer/BottomDrawer'
@@ -131,6 +131,7 @@ export function PickerListDrawer<T extends PickerListItem>({
       </View>
       {search.field}
       <FlatList
+        ref={search.listRef}
         data={search.entries}
         extraData={colorScheme}
         keyExtractor={(entry) => entry.key}
@@ -184,6 +185,9 @@ const stylesSheet = themedStyleSheet((colors) => ({
     flexShrink: 0
   },
   group: {
+    backgroundColor: colors.sheetGroup,
+    borderRadius: radii.surface,
+    overflow: 'hidden',
     maxHeight: 460,
     flexGrow: 0,
     flexShrink: 1,
