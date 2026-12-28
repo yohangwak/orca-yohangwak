@@ -1,8 +1,17 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { WorkspaceSessionState } from '../../../shared/workspace-session/workspace-session-state-types'
 import type { RemoteLayoutSnapshotWorkspace } from '../../../shared/remote-runtime/session-graph/remote-layout-snapshot'
+import type { PublishedWorkspaceLayout } from '../../../shared/workspace-layout/published-layout/workspace-layout-published'
 import { toSshExecutionHostId } from '../../../shared/execution-host/execution-host'
 import { toWebTerminalSurfaceTabId } from '../../../shared/workspace-layout/terminal-surface-id'
+import { RemoteServerTabFrames } from '../../runtime/workspace-layout/remote-server-tab-frames'
+import {
+  REMOTE_SERVER_TAB_SELECTION_FILE_NAME,
+  RemoteServerTabSelectionStore
+} from '../../runtime/workspace-layout/remote-server-tab-selection-store'
 import {
   resolvePluginActiveAgent as resolveWithTarget,
   type PluginActiveAgentSources
@@ -82,6 +91,21 @@ describe('resolvePluginActiveAgent', () => {
       terminalId: null,
       agent: 'claude'
     })
+  })
+
+  it('names the agent a chat switched to, not the one its saved tab opened with', () => {
+    const result = resolvePluginActiveAgent(
+      sources({
+        getWorkspaceSession: () =>
+          session(
+            [{ id: 'c', contentType: 'agent-session', entityId: CHAT, agent: 'claude' }],
+            'c'
+          ),
+        readChat: () => ({ providerSessionId: null, agent: 'codex' })
+      }),
+      { worktreeId: WT, terminals: [] }
+    )
+    expect(result?.agent).toBe('codex')
   })
 
   it('joins the focused split pane to its terminal and its hook row', () => {
@@ -186,6 +210,57 @@ describe('resolvePluginActiveAgent', () => {
       expect(resolved.target).toEqual({ tabId: MIRROR, leafId: 'leaf-b', environmentId: 'env-1' })
     })
 
+    it('names no agent of a split tab whose focused pane is unknown', () => {
+      const pane = (leafId: string, agentType: string) => ({
+        type: 'terminal',
+        id: `term1::${leafId}`,
+        parentTabId: 'term1',
+        leafId,
+        agentStatus: { agentType, orcaSessionId: agentType, providerSession: { id: agentType } }
+      })
+      const split = fake<RemoteLayoutSnapshotWorkspace>({
+        tabs: [pane('leaf-a', 'codex'), pane('leaf-b', 'claude')]
+      })
+      const unfocused = {
+        ...withHost(split, [terminalTab], 't'),
+        getWorkspaceSession: () => session([terminalTab], 't', { terminalLayoutsByTabId: {} })
+      }
+      expect(resolvePluginActiveAgent(unfocused, input)).toEqual({
+        surface: 'terminal',
+        orcaSessionId: null,
+        providerSessionId: null,
+        terminalId: null,
+        agent: null
+      })
+    })
+
+    it('keeps watching the host while an editor is focused', () => {
+      const editor = [{ id: 'e', contentType: 'editor', entityId: '/work/a.ts' }]
+      expect(resolveWithTarget(withHost(undefined, editor, 'e'), input)).toEqual({
+        activeAgent: null,
+        target: { environmentId: 'env-1' }
+      })
+    })
+
+    it('reports a saved tab selection that loads after the first read', async () => {
+      const directory = await mkdtemp(join(tmpdir(), 'orca-tab-selection-'))
+      const selection = { groups: { g1: { activeTabId: 'c2', recentTabIds: [] } } }
+      await writeFile(
+        join(directory, REMOTE_SERVER_TAB_SELECTION_FILE_NAME),
+        JSON.stringify({ version: 1, servers: { 'env-1': { [WT]: selection } } })
+      )
+      const store = new RemoteServerTabSelectionStore()
+      const loaded: unknown[] = []
+      store.onTabSelectionChanged((environmentId) =>
+        loaded.push([environmentId, store.get(environmentId)?.[WT]])
+      )
+      store.initialize(directory)
+      await store.ready()
+      expect(loaded).toEqual([['env-1', selection]])
+      store.dispose()
+      await rm(directory, { recursive: true, force: true })
+    })
+
     it('still answers when the host sent no layout yet', () => {
       expect(resolvePluginActiveAgent(withHost(undefined, [terminalTab], 't'), input)).toEqual({
         surface: 'terminal',
@@ -250,6 +325,133 @@ describe('resolvePluginActiveAgent', () => {
       expect(
         resolvePluginActiveAgent(ssh, { worktreeId: WT, hostId: SSH, terminals: [] })
       ).toMatchObject({ surface: 'chat', agent: 'codex' })
+    })
+
+    it('reads layout.remoteClient.v1 paired focus from live layout and tab selection without frozen legacy fallback', () => {
+      const CHAT_2 = '22222222-2222-4222-8222-222222222222'
+      const HOST = 'runtime:env-1' as const
+      const layout: PublishedWorkspaceLayout = {
+        worktreeId: WT,
+        groups: [{ id: 'g1', tabIds: ['c1', 'c2', 't1'] }],
+        tabs: [
+          {
+            id: 'c1',
+            kind: 'agent-session',
+            entityId: CHAT,
+            executionHostId: 'local',
+            createdAt: 1,
+            customTitle: null,
+            color: null,
+            agentSessionAgent: 'claude'
+          },
+          {
+            id: 'c2',
+            kind: 'agent-session',
+            entityId: CHAT_2,
+            executionHostId: 'local',
+            createdAt: 2,
+            customTitle: null,
+            color: null,
+            agentSessionAgent: 'antigravity'
+          },
+          {
+            id: 't1',
+            kind: 'terminal',
+            entityId: 'term-remote',
+            executionHostId: 'local',
+            createdAt: 3,
+            customTitle: 'Setup',
+            color: null,
+            terminal: {
+              root: { type: 'leaf', leafId: 'l1' },
+              panes: [{ leafId: 'l1' }]
+            }
+          }
+        ],
+        editorFiles: [],
+        browserTabs: []
+      }
+      const selectionStore = new RemoteServerTabSelectionStore()
+      const notified: string[][] = []
+      selectionStore.onTabSelectionChanged((_envId, worktrees) => notified.push([...worktrees]))
+      selectionStore.apply('env-1', {
+        [WT]: { activeGroupId: 'g1', groups: { g1: { activeTabId: 'c2', recentTabIds: ['c2'] } } }
+      })
+      expect(notified).toEqual([[WT]])
+
+      // Frozen legacy session points at c1; pure-client live state must win and never fall back.
+      const pureSources = sources({
+        getWorkspaceSession: () =>
+          session(
+            [{ id: 'c1', contentType: 'agent-session', entityId: CHAT, agent: 'claude' }],
+            'c1'
+          ),
+        readPureClientRemoteFocus: () => ({
+          isPureClient: true,
+          layout,
+          tabSelection: selectionStore.get('env-1')?.[WT]
+        })
+      })
+      expect(
+        resolvePluginActiveAgent(pureSources, { worktreeId: WT, hostId: HOST, terminals: [] })
+      ).toEqual({
+        surface: 'chat',
+        orcaSessionId: CHAT_2,
+        providerSessionId: null,
+        terminalId: null,
+        agent: 'antigravity'
+      })
+
+      // The layout names no agent; the server's last tab frame does.
+      const frames = new RemoteServerTabFrames()
+      frames.record('env-1', 'session.tabs.subscribeAll', {
+        id: '1',
+        ok: true,
+        result: {
+          type: 'snapshots',
+          snapshots: [
+            {
+              worktree: WT,
+              tabs: [
+                {
+                  type: 'terminal',
+                  id: 'term-remote::l1',
+                  parentTabId: 'term-remote',
+                  leafId: 'l1',
+                  agentStatus: { agentType: 'codex', providerSession: { id: 'prov-7' } }
+                }
+              ]
+            }
+          ]
+        },
+        _meta: { runtimeId: 'r' }
+      })
+      expect(
+        resolvePluginActiveAgent(
+          sources({
+            readPureClientRemoteFocus: () => ({
+              isPureClient: true,
+              layout: { ...layout, groups: [{ id: 'g1', tabIds: ['t1'] }], tabs: [layout.tabs[2]] },
+              tabFrame: frames.get('env-1', WT)
+            })
+          }),
+          { worktreeId: WT, hostId: HOST, terminals: [] }
+        )
+      ).toMatchObject({ surface: 'terminal', providerSessionId: 'prov-7', agent: 'codex' })
+
+      // Missing workspace on a pure-client server must not fall back to the frozen legacy session.
+      const deletedSources = sources({
+        getWorkspaceSession: () =>
+          session(
+            [{ id: 'c1', contentType: 'agent-session', entityId: CHAT, agent: 'claude' }],
+            'c1'
+          ),
+        readPureClientRemoteFocus: () => ({ isPureClient: true, layout: undefined })
+      })
+      expect(
+        resolvePluginActiveAgent(deletedSources, { worktreeId: WT, hostId: HOST, terminals: [] })
+      ).toBeUndefined()
+      selectionStore.dispose()
     })
   })
 })

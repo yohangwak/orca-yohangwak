@@ -108,7 +108,8 @@ export function bindMainProcessPluginRuntimeAndEvents(input: {
             : remoteServerLayouts.partitions.readLastSeenWorkspace(environmentId, worktreeId),
           tabSelection:
             remoteServerLayouts.partitions.readDesktopOverlay(environmentId)
-              ?.tabSelectionByWorktree?.[worktreeId]
+              ?.tabSelectionByWorktree?.[worktreeId],
+          tabFrame: remoteServerLayouts.tabFrames.get(environmentId, worktreeId)
         }
       }
     },
@@ -149,6 +150,10 @@ export function bindMainProcessPluginRuntimeAndEvents(input: {
           store.parts.remoteLayoutSnapshots.onRemoteLayoutSnapshotChanged(
             (environmentId, worktreeId) =>
               notify({ environmentId, ...(worktreeId ? { worktreeId } : {}) })
+          ),
+        (notify) =>
+          remoteServerLayouts.tabFrames.onChanged((environmentId, worktreeId) =>
+            notify({ environmentId, ...(worktreeId ? { worktreeId } : {}) })
           ),
         (notify) =>
           remoteServerLayouts.onLayoutCommitted((environmentId) => notify({ environmentId })),
