@@ -1,3 +1,5 @@
+import { toast } from 'sonner'
+import { translate } from '@/i18n/i18n'
 import { isContextWorktreeDeletable } from '@/components/sidebar/workspace-actions/context-menu/worktree-context-menu-policy'
 import {
   createWorktreeContextMenuDeleteIntent,
@@ -10,7 +12,7 @@ import { readBotGroups } from '@/lib/bot-group-catalog-snapshot'
 import { hasVisibleOverlay } from '@/lib/overlay-interaction/visible-overlay'
 import { resolveQualifiedIndexedFolderWorkspace } from '@/store/workspaces/catalog/folder-workspace-record-index'
 import { useAppStore } from '@/store/index'
-import { repoMatchesHostIdentity } from '@/store/repos/repo-host-identity'
+import { findRepoOfWorktree } from '@/store/repos/repo-host-identity'
 import { getIndexedReposById } from '@/store/repos/repository-catalog-index'
 import type { AppState } from '@/store/types'
 import { getWorktreeOnHostFromState } from '@/store/workspaces/selection/worktree-on-host-selector'
@@ -55,9 +57,8 @@ export function resolveActiveWorkspaceDeleteIntent(
     return null
   }
   const matchingRepos = getIndexedReposById(state.repos, target.repoId)
-  const targetHostId = target.hostId
-  const repo = targetHostId
-    ? matchingRepos.find((entry) => repoMatchesHostIdentity(entry, target.repoId, targetHostId))
+  const repo = target.hostId
+    ? findRepoOfWorktree(matchingRepos, target)
     : matchingRepos.length === 1
       ? matchingRepos[0]
       : undefined
@@ -69,6 +70,25 @@ export function resolveActiveWorkspaceDeleteIntent(
     batchDeleteWorktrees: [target],
     isMultiContext: false
   })
+}
+
+function isActiveMainWorktree(state: AppState): boolean {
+  const activeKey = state.activeWorkspaceKey ?? state.activeWorktreeId
+  const scope = activeKey ? parseWorkspaceKey(activeKey) : null
+  const worktreeId = scope?.type === 'worktree' ? scope.worktreeId : scope ? null : activeKey
+  const hostId = state.activeWorkspaceExecutionHostId ?? undefined
+  return Boolean(
+    worktreeId && getWorktreeOnHostFromState(state, worktreeId, hostId)?.isMainWorktree
+  )
+}
+
+function explainMainWorktreeKept(): void {
+  toast.info(
+    translate(
+      'auto.components.status.bar.ResourceUsageStatusSegment.946724a70a',
+      'The main workspace cannot be deleted.'
+    )
+  )
 }
 
 export function createActiveWorkspaceDeleteHandler(args: {
@@ -84,13 +104,14 @@ export function createActiveWorkspaceDeleteHandler(args: {
       args.floatingWorkspaceFocused ||
       (!args.activeWorktreeId && !store.activeWorkspaceKey) ||
       store.activeModal !== 'none' ||
-      hasVisibleOverlay()
+      // In-page notices (phone in use, Codex restart) sit beside the work; they don't cover it.
+      hasVisibleOverlay({ ignoreMatches: '[data-overlay-focus-scope="parent"]' })
     ) {
       return false
     }
     const intent = resolveActiveWorkspaceDeleteIntent(store, [...readBots(), ...readBotGroups()])
     if (!intent) {
-      return false
+      return isActiveMainWorktree(store) && args.claim(explainMainWorktreeKept)
     }
     return args.claim(() => runWorktreeContextMenuDeleteIntent(intent))
   }
