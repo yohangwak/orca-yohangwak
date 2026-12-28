@@ -124,6 +124,7 @@ async function installMainWindowCoreServices(
       rendererCheckpoint: state.core.rendererCheckpoint ?? undefined,
       projectOrderFileSync: state.core.projectOrderFileSync ?? undefined,
       getPairedDevices: () => state.core.runtimeRpc?.getDeviceRegistry() ?? null,
+      pairedDevicesSettled: () => state.core.runtimeRpc?.pairedDevicesSettled() ?? false,
       getPluginService: () => state.core.pluginService,
       isPluginInitializationInFlight: () => Boolean(state.core.pendingPluginInitialization),
       ensurePluginsInitialized: state.core.ensurePluginsInitialized ?? undefined,

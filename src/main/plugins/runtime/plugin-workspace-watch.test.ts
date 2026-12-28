@@ -79,10 +79,14 @@ function pairedRuntime(layouts: RemoteLayoutSnapshotPersistence, hostId: () => E
       },
       crew: {
         listAgentTasksByPaneKey: () => ({})
+      },
+      queries: {
+        listTerminals: async () => ({ terminals: [], totalCount: 0, truncated: false })
+      },
+      input: {
+        sendTerminal: async () => ({ handle: '', accepted: false, bytesWritten: 0 })
       }
     },
-    listTerminals: async () => ({ terminals: [] }),
-    sendTerminal: async () => ({ accepted: false }),
     dispatchPluginNotification: async () => ({ delivered: false }),
     requireStore: () => ({ getSettings: () => ({}) }),
     mobileSessionTabsByWorktree: new Map(),
@@ -165,10 +169,15 @@ describe('workspace.changed tabs', () => {
       {
         ...runtime,
         mobileSessionTabsByWorktree: local,
-        // Focus moves to the paired server while terminals are being listed.
-        listTerminals: async () => {
-          focusedHost = REMOTE_HOST
-          return { terminals: [] }
+        parts: {
+          ...runtime.parts,
+          // Focus moves to the paired server while terminals are being listed.
+          queries: {
+            listTerminals: async () => {
+              focusedHost = REMOTE_HOST
+              return { terminals: [], totalCount: 0, truncated: false }
+            }
+          }
         }
       },
       () => []
@@ -215,10 +224,14 @@ describe('workspace.changed tabs', () => {
           },
           crew: {
             listAgentTasksByPaneKey: () => ({})
+          },
+          queries: {
+            listTerminals: async () => ({ terminals: [], totalCount: 0, truncated: false })
+          },
+          input: {
+            sendTerminal: async () => ({ handle: '', accepted: false, bytesWritten: 0 })
           }
         },
-        listTerminals: async () => ({ terminals: [] }),
-        sendTerminal: async () => ({ accepted: false }),
         dispatchPluginNotification: async () => ({ delivered: false }),
         requireStore: () => ({ getSettings: () => ({}) }),
         mobileSessionTabsByWorktree: {
