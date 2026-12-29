@@ -1,4 +1,4 @@
-import { protocol } from 'electron'
+import { app, protocol } from 'electron'
 import type { DesktopCore } from '../../core-desktop/desktop-core'
 import type { Store } from '../../persistence/loading-store/store'
 import type { OrcaRuntimeService } from '../../runtime/orca-runtime'
@@ -20,6 +20,8 @@ import { watchPluginHookRows } from '../../plugins/runtime/plugin-workspace-watc
 import { watchPluginChatRecords } from '../../plugins/runtime/plugin-active-agent-chat'
 import { setPluginHostRendererRequest } from '../../plugins/view/plugin-host-renderer-actions'
 import { bindPluginDesktopViews } from '../../plugins/view/plugin-view-desktop-binding'
+import { createDesktopPluginWslHosts } from '../../plugins/runtime/plugin-desktop-wsl-hosts'
+import { setPluginWslHosts } from '../../plugins/workers/host-api/plugin-wsl-hosts'
 import { mainWindow } from '../../window/app-window-registry'
 import { mainProcessState as state } from '../main-process-state'
 import { emitPluginWorktreeLifecycle } from '../pty-startup/main-process-pty-startup'
@@ -124,8 +126,10 @@ export function bindMainProcessPluginRuntimeAndEvents(input: {
     setPluginFrameGuestLogSink(null)
     setPluginHostRendererRequest(null)
     setPluginViewForRpc(null)
+    setPluginWslHosts(null)
   })
   bindPluginDesktopViews(state.isServeMode, pluginService, mainWindow, runtime)
+  setPluginWslHosts(state.isServeMode ? null : createDesktopPluginWslHosts(app.getPath('userData')))
   // Filter hook/worktree events server-side by each plugin subscription.
   const forwardAgentStatus = createPluginAgentStatusForwarder(pluginDelegate, pluginService)
   registerRollback(

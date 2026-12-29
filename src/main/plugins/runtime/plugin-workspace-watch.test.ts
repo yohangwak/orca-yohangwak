@@ -68,6 +68,12 @@ function remoteLayouts(): RemoteLayoutSnapshotPersistence {
 function pairedRuntime(layouts: RemoteLayoutSnapshotPersistence, hostId: () => ExecutionHostId) {
   return {
     parts: {
+      events: {
+        mobileNotifications: { dispatchPlugin: async () => ({ delivered: false }) }
+      },
+      host: {
+        requireStore: () => ({ getSettings: () => ({}) })
+      },
       workers: {
         resolveActiveWorktreeContext: async () => ({
           worktreeId: 'wt',
@@ -87,8 +93,6 @@ function pairedRuntime(layouts: RemoteLayoutSnapshotPersistence, hostId: () => E
         sendTerminal: async () => ({ handle: '', accepted: false, bytesWritten: 0 })
       }
     },
-    dispatchPluginNotification: async () => ({ delivered: false }),
-    requireStore: () => ({ getSettings: () => ({}) }),
     mobileSessionTabsByWorktree: new Map(),
     readRemoteLayoutWorkspace: (environmentId: string, worktreeId: string) =>
       layouts.getRemoteLayoutSnapshotWorkspace(environmentId, worktreeId)
@@ -213,6 +217,12 @@ describe('workspace.changed tabs', () => {
     const delegate = pluginRuntimeDelegate(
       {
         parts: {
+          events: {
+            mobileNotifications: { dispatchPlugin: async () => ({ delivered: false }) }
+          },
+          host: {
+            requireStore: () => ({ getSettings: () => ({}) })
+          },
           workers: {
             resolveActiveWorktreeContext: () => {
               const read = reads.shift()
@@ -232,8 +242,6 @@ describe('workspace.changed tabs', () => {
             sendTerminal: async () => ({ handle: '', accepted: false, bytesWritten: 0 })
           }
         },
-        dispatchPluginNotification: async () => ({ delivered: false }),
-        requireStore: () => ({ getSettings: () => ({}) }),
         mobileSessionTabsByWorktree: {
           get: () => ({
             tabs: [

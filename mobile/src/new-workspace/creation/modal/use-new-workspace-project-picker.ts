@@ -12,7 +12,7 @@ import {
 import type { NewWorkspaceGroupOption } from './use-new-workspace-group-target'
 
 export function useNewWorkspaceProjectPicker(args: {
-  projectPickerItems: NewWorkspaceProjectOption<MobileWorkspaceRepo>[]
+  projectPickerItems: readonly NewWorkspaceProjectOption<MobileWorkspaceRepo>[]
   repos: readonly MobileWorkspaceRepo[]
   groupCount: number
   projectActivity: readonly NewWorkspaceProjectActivity[] | undefined
@@ -65,8 +65,8 @@ export function useNewWorkspaceProjectPicker(args: {
 
 /** The Project drawer's rows and their Recent / Projects / Folders grouping. */
 export function useNewWorkspaceProjectSections(
-  projectPickerItems: NewWorkspaceProjectOption<MobileWorkspaceRepo>[],
-  groupPickerItems: NewWorkspaceGroupOption[],
+  projectPickerItems: readonly NewWorkspaceProjectOption<MobileWorkspaceRepo>[],
+  groupPickerItems: readonly NewWorkspaceGroupOption[],
   recentProjectIds: readonly string[],
   t: Translate
 ) {

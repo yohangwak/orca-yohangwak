@@ -233,7 +233,7 @@ export async function registerCoreHandlers(
     registerRuntimeHandlers(runtime)
     const hostsReady = registerRuntimeHostHandlers(
       store,
-      () => runtime.getConnectorCloud()?.knownAccount() ?? null,
+      () => runtime.parts.bots.getConnectorCloud()?.knownAccount() ?? null,
       lifecycleOptions.hostInitialization,
       (environmentId, method, response) => {
         const { remoteServerLayouts } = runtime.parts.layout

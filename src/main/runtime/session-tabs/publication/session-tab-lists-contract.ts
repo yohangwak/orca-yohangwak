@@ -257,6 +257,3 @@ export type SessionTabListsDeps = {
   registry: Late<PtyRegistry, 'recordPtyWorktree' | 'refreshRecordsWithInventory'>
   graph: Late<WindowGraph, 'installWindowGraph'>
 }
-
-/** What the runtime service offers its callers from here. */
-export const SESSION_TAB_LISTS_API = ['onActiveSessionTabChanged', 'readActiveSessionTab'] as const
