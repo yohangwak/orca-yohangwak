@@ -37,6 +37,7 @@ fi
 LOCK_DIR="${STATE_DIR}/lock"
 READY_FILE="${STATE_DIR}/ready"
 FAILED_FILE="${STATE_DIR}/failed"
+PUBLISHED_FILE="${STATE_DIR}/published"
 TARGET_APP="/Applications/Orca Custom.app"
 STAGING_APP="/Applications/.Orca Custom.app.staging"
 PREPARED_APP="${REPO_DIR}/dist/Orca Custom.app"
@@ -244,16 +245,36 @@ finish_release_run() {
   return 1
 }
 
-deploy_app() {
-  local app="$1" version="$2" zip_dir="" sha tag app_parent app_name host
-  sha="$(git rev-parse --verify "${version##*custom.}^{commit}")"
-  tag="v${version/+custom./-custom.}"
-  app_parent="$(dirname "$app")"
-  app_name="$(basename "$app")"
+is_published() { [[ "$(cat "$PUBLISHED_FILE" 2>/dev/null || true)" == "$1" ]]; }
+
+# Offers the app as an update on every computer. Runs as soon as a build has passed, so none waits for this Mac.
+publish_app() {
+  local app="$1" version="$2" dir rc=0
+  ! is_published "v${version/+custom./-custom.}" || return 0
+  dir="$(mktemp -d "${TMPDIR:-/tmp}/orca-custom-release.XXXXXX")"
+  make_release_zip "$app" "$dir" || rm -f "$dir/orca-yohangwak-mac-arm64.zip"
+  publish_release "$version" "$dir/orca-yohangwak-mac-arm64.zip" || rc=1
+  rm -rf "$dir"
+  return "$rc"
+}
+
+# Macs where Orca Custom is closed get it without anyone pressing anything.
+install_on_idle_macs() {
+  local app="$1" version="$2" host dir
+  dir="$(mktemp -d "${TMPDIR:-/tmp}/orca-custom-deploy.XXXXXX")"
+  if ! make_release_zip "$app" "$dir"; then
+    echo "WARN: could not prepare the app for other Macs." >&2
+    rm -rf "$dir"
+    return 0
+  fi
   echo "==> Deploying Orca Custom.app to remote Macs..."
   for host in "${REMOTE_MACS[@]}"; do
     if ! ssh -o BatchMode=yes -o ConnectTimeout=4 "$host" "true" >/dev/null 2>&1; then
       echo "WARN: ${host} unreachable over SSH; skipping." >&2
+      continue
+    fi
+    if [[ "$(ssh -o BatchMode=yes "$host" "defaults read '/Applications/Orca Custom.app/Contents/Info' CFBundleShortVersionString" 2>/dev/null)" == "$version" ]]; then
+      echo "==> ${host} already has ${version}."
       continue
     fi
     # Swapping a running app breaks it; that Mac gets the release through its own update button.
@@ -262,7 +283,7 @@ deploy_app() {
       continue
     fi
     echo "==> Deploying to ${host}..."
-    COPYFILE_DISABLE=1 tar -C "$app_parent" -czf - "$app_name" | ssh -o BatchMode=yes "$host" '
+    COPYFILE_DISABLE=1 tar -C "$dir" -czf - "Orca Custom.app" | ssh -o BatchMode=yes "$host" '
       set -euo pipefail
       rm -rf "/Applications/.Orca Custom.app.staging"
       mkdir -p "/Applications/.Orca Custom.app.staging"
@@ -276,28 +297,32 @@ deploy_app() {
       codesign --verify --deep --strict "/Applications/Orca Custom.app"
     ' || echo "WARN: Failed deploying to ${host}; continuing." >&2
   done
+  rm -rf "$dir"
+}
 
+publish_release() {
+  local version="$1" zip="$2" sha tag
+  sha="$(git rev-parse --verify "${version##*custom.}^{commit}")" || return 1
+  tag="v${version/+custom./-custom.}"
   if ! git remote get-url "$CUSTOM_REMOTE" >/dev/null 2>&1; then
     echo "WARN: Git remote '${CUSTOM_REMOTE}' not configured; skipping GitHub Release push." >&2
     return 0
   fi
   echo "==> Pushing ${sha:0:12} -> ${CUSTOM_REMOTE}/main and tag ${tag} (triggers Windows + macOS CI release)..."
-  git fetch -q "$CUSTOM_REMOTE" main
+  git fetch -q "$CUSTOM_REMOTE" main || return 1
   if ! git merge-base --is-ancestor "$sha" "refs/remotes/${CUSTOM_REMOTE}/main"; then
-    git push "$CUSTOM_REMOTE" "${sha}:refs/heads/main"
+    git push "$CUSTOM_REMOTE" "${sha}:refs/heads/main" || return 1
   fi
   if ! git rev-parse -q --verify "refs/tags/${tag}" >/dev/null; then
     git tag "$tag" "$sha"
   fi
-  zip_dir="$(mktemp -d "${TMPDIR:-/tmp}/orca-custom-release.XXXXXX")"
-  make_release_zip "$app" "$zip_dir" || rm -f "$zip_dir/orca-yohangwak-mac-arm64.zip"
-  git push "$CUSTOM_REMOTE" "refs/tags/${tag}"
-  if [[ -f "$zip_dir/orca-yohangwak-mac-arm64.zip" ]] && publish_mac_zip "$tag" "$zip_dir/orca-yohangwak-mac-arm64.zip"; then
-    echo "==> Other Macs can update to ${tag} now."
+  git push "$CUSTOM_REMOTE" "refs/tags/${tag}" || return 1
+  if [[ -f "$zip" ]] && publish_mac_zip "$tag" "$zip"; then
+    echo "$tag" > "$PUBLISHED_FILE"
+    echo "==> Every computer can update to ${tag} now."
   else
     echo "WARN: could not publish this Mac's app; other Macs wait for the CI build." >&2
   fi
-  rm -rf "$zip_dir"
 
   # Fallback dispatch if GitHub Actions did not trigger automatically on tag push.
   if command -v gh >/dev/null 2>&1; then
@@ -309,6 +334,22 @@ deploy_app() {
       echo "==> Tag push did not trigger Actions yet; dispatching custom-release.yml for ${tag}..."
       gh workflow run custom-release.yml --repo "$CUSTOM_REPO_SLUG" --ref main -f tag="$tag" || true
     fi
+  fi
+}
+
+# An update that passed but did not reach GitHub is offered again on the next hourly run.
+publish_prepared() {
+  local tag sha version
+  read -r tag sha < "$READY_FILE"
+  version="${tag#v}+custom.${sha:0:12}"
+  tag="v${version/+custom./-custom.}"
+  ! is_published "$tag" || return 0
+  [[ -n "${RUN_LOG:-}" ]] || open_run_log -publish
+  cd "$REPO_DIR"
+  if publish_app "$PREPARED_APP" "$version" && is_published "$tag"; then
+    finish_release_run "$tag" || echo "WARN: the release build did not finish; Windows keeps its version." >&2
+  else
+    echo "WARN: ${version} is ready here but not published yet; trying again in an hour." >&2
   fi
 }
 
@@ -333,8 +374,8 @@ if [[ "$DEPLOY_INSTALLED" -eq 1 ]]; then
   done
   sleep 60
   if [[ "$(running_app_version)" != "$WANTED_VER" ]]; then
-    echo "ERROR: ${WANTED_VER} is not running here; other Macs keep their version. Previous app: ${PREVIOUS_APP}" >&2
-    osascript -e 'display notification "새 버전이 이 맥에서 켜지지 않아 다른 맥에는 보내지 않았습니다." with title "Orca Custom"' >/dev/null 2>&1 || true
+    echo "ERROR: ${WANTED_VER} is not running here. Previous app: ${PREVIOUS_APP}" >&2
+    osascript -e 'display notification "새 버전이 이 맥에서 켜진 것을 확인하지 못했습니다. 다른 컴퓨터는 업데이트를 잠시 미뤄 주세요." with title "Orca Custom"' >/dev/null 2>&1 || true
     exit 1
   fi
   # The merge reaches the working folder only now that its app is known to run.
@@ -343,7 +384,8 @@ if [[ "$DEPLOY_INSTALLED" -eq 1 ]]; then
     && git -C "$SOURCE_DIR" merge -q --ff-only "$(git rev-parse "${WANTED_VER##*custom.}^{commit}")"; }; then
     echo "WARN: ${SOURCE_DIR} could not move to ${WANTED_VER}; the next update merges it again." >&2
   fi
-  deploy_app "$TARGET_APP" "$WANTED_VER"
+  publish_app "$TARGET_APP" "$WANTED_VER" || echo "WARN: could not publish ${WANTED_VER}." >&2
+  install_on_idle_macs "$TARGET_APP" "$WANTED_VER"
   rm -f "$DEPLOY_MARKER"
   echo "DONE: deployed ${WANTED_VER}"
   finish_release_run "v${WANTED_VER/+custom./-custom.}" || echo "WARN: the release build did not finish; Windows keeps its version." >&2
@@ -586,9 +628,11 @@ else
     INSTALLED_BASE="${INSTALLED_BASE%%+*}"
     # Without GitHub the newest known tag can be older than the installed app.
     [[ "$(printf '%s\n' "$INSTALLED_BASE" "$BASE_VER" | sort -V | tail -n 1)" != "$INSTALLED_BASE" ]] || exit 0
-    if is_ready || lock_owner >/dev/null; then
+    if is_ready; then
+      publish_prepared
       exit 0
     fi
+    ! lock_owner >/dev/null || exit 0
     ATTEMPT_KEY="${LATEST_TAG} $(git -C "$SOURCE_DIR" rev-parse my-orca)"
     FAILED_COUNT=0
     if [[ -f "$FAILED_FILE" ]] && read -r failed_tag failed_sha failed_count failed_at < "$FAILED_FILE" \
@@ -897,9 +941,10 @@ fi
 if [[ "$DEPLOY_ALL" -eq 1 && "$VERIFY_ONLY" -ne 1 ]]; then
   if [[ "$STAGE_ONLY" -eq 1 ]]; then
     printf '%s\n' "$INSTALLED_VER" > "$DEPLOY_MARKER"
-    echo "==> Other Macs and the release wait until this Mac runs ${INSTALLED_VER}."
+    echo "==> Closed Macs get ${INSTALLED_VER} once it runs here."
   else
-    deploy_app "$VERIFY_APP" "$INSTALLED_VER"
+    publish_app "$VERIFY_APP" "$INSTALLED_VER"
+    install_on_idle_macs "$VERIFY_APP" "$INSTALLED_VER"
   fi
 elif [[ "$INSTALL_STAGED" -eq 1 && "$(cat "$DEPLOY_MARKER" 2>/dev/null || true)" == "$INSTALLED_VER" ]]; then
   nohup "${BASH_SOURCE[0]}" --deploy-installed >/dev/null 2>&1 </dev/null &
@@ -914,4 +959,9 @@ echo "  Signature:    strict valid + designated => identifier \"com.stablyai.orc
 echo "  Features:     all found in the finished app (${ASSET_COUNT} phone scripts)"
 if [[ "$STAGE_ONLY" -eq 1 ]]; then
   echo "  Next step:    Quit Orca Custom (Cmd+Q), then run: update-orca-custom --install-staged && open -a \"Orca Custom\""
+fi
+
+if [[ "$PREPARE" -eq 1 ]]; then
+  rm -rf "$LOCK_DIR"
+  publish_prepared
 fi
