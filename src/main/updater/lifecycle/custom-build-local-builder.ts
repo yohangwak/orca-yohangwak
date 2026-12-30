@@ -94,9 +94,9 @@ export function launchLocalBuilderSwap(
   }
   const swapScript = [
     'pid="$1"; script="$2"; log="$3"',
-    'i=0; while kill -0 "$pid" 2>/dev/null && [ "$i" -lt 100 ]; do sleep 0.3; i=$((i+1)); done',
+    'i=0; while kill -0 "$pid" 2>/dev/null && [ "$i" -lt 400 ]; do sleep 0.3; i=$((i+1)); done',
     'j=0; while pgrep -f "^/Applications/Orca Custom\\.app/Contents/MacOS/Orca($| )" >/dev/null 2>&1 && [ "$j" -lt 20 ]; do sleep 0.3; j=$((j+1)); done',
-    '"$script" --install-staged >"$log" 2>&1 && open -a "Orca Custom"'
+    '"$script" --install-staged >"$log" 2>&1; open -a "Orca Custom"'
   ].join('\n')
   const launchAndQuit = (): void => {
     const helper = spawn(

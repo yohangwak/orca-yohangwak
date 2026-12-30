@@ -321,4 +321,9 @@ jobs:
           TAG: ${{ needs.prepare.outputs.tag }}
         run: |
           set -euo pipefail
-          gh release upload "${TAG}" dist/orca-yohangwak-mac-arm64.zip --clobber
+          # The Mac that made this release uploads the app it checked; this build is the fallback.
+          if gh release view "${TAG}" --json assets --jq '.assets[].name' | grep -qx orca-yohangwak-mac-arm64.zip; then
+            echo "Already uploaded by the releasing Mac; keeping it."
+          else
+            gh release upload "${TAG}" dist/orca-yohangwak-mac-arm64.zip
+          fi

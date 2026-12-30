@@ -198,12 +198,13 @@ export function launchPreparedCustomInstall(
       const swapScript = [
         'pid="$1"; staged="$2"; target="$3"; incoming="$4"; backup="$5"; cleanup="$6"; log="$7"',
         'exec >"$log" 2>&1',
-        'i=0; while kill -0 "$pid" 2>/dev/null && [ "$i" -lt 100 ]; do sleep 0.3; i=$((i+1)); done',
+        'i=0; while kill -0 "$pid" 2>/dev/null && [ "$i" -lt 400 ]; do sleep 0.3; i=$((i+1)); done',
+        'if kill -0 "$pid" 2>/dev/null; then echo "still running"; exit 1; fi',
         'rm -rf "$incoming" "$backup"',
-        'ditto "$staged" "$incoming"',
+        'if ! ditto "$staged" "$incoming" || ! codesign --verify --deep --strict "$incoming"; then rm -rf "$incoming"; open -a "$target"; exit 1; fi',
         'xattr -dr com.apple.quarantine "$incoming" 2>/dev/null || true',
         'mv "$target" "$backup"',
-        'if ! mv "$incoming" "$target"; then mv "$backup" "$target" 2>/dev/null || true; exit 1; fi',
+        'if ! mv "$incoming" "$target"; then mv "$backup" "$target" 2>/dev/null || true; open -a "$target"; exit 1; fi',
         'rm -rf "$backup" "$cleanup"',
         'open -a "$target"'
       ].join('\n')

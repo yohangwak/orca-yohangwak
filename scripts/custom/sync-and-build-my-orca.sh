@@ -200,8 +200,52 @@ if [[ "$VERIFY_ONLY" -ne 1 && "$STAGE_ONLY" -ne 1 && "$DEPLOY_INSTALLED" -ne 1 &
   fi
 fi
 
+# The app that passed its checks and runs here is what other Macs download; CI only fills in Windows.
+# Signed like the CI build, so the permissions those Macs granted stay valid.
+make_release_zip() {
+  local app="$1" out="$2" copy="$2/Orca Custom.app" cu="$2/Orca Custom.app/Contents/Resources/Orca Computer Use.app"
+  ditto "$app" "$copy" \
+    && codesign --force --deep --sign - "$copy" \
+    && { [[ ! -d "$cu" ]] || codesign --force --sign - -r='designated => identifier "com.stablyai.orca.computer-use"' "$cu"; } \
+    && codesign --force --sign - -r='designated => identifier "com.stablyai.orca"' "$copy" \
+    && codesign --verify --deep --strict "$copy" \
+    && node "${SCRIPT_DIR}/check-app-boots.mjs" "$copy" "$(app_version "$app")" \
+    && ditto -c -k --sequesterRsrc --keepParent "$copy" "$out/orca-yohangwak-mac-arm64.zip"
+}
+
+publish_mac_zip() {
+  local tag="$1" zip="$2" attempt
+  for attempt in 1 2 3; do
+    if gh release view "$tag" --repo "$CUSTOM_REPO_SLUG" >/dev/null 2>&1; then
+      gh release upload "$tag" "$zip" --repo "$CUSTOM_REPO_SLUG" --clobber && return 0
+    else
+      gh release create "$tag" "$zip" --repo "$CUSTOM_REPO_SLUG" --verify-tag \
+        --title "Orca Custom ${tag}" --notes "Orca Custom ${tag}" && return 0
+    fi
+    sleep $((attempt * 15))
+  done
+  return 1
+}
+
+# GitHub fails a run now and then for its own reasons; one more try has always been enough.
+finish_release_run() {
+  local tag="$1" run state _
+  for _ in $(seq 1 120); do
+    read -r run state <<< "$(gh run list --repo "$CUSTOM_REPO_SLUG" --workflow custom-release.yml --branch "$tag" --limit 1 \
+      --json databaseId,status,conclusion,attempt \
+      --jq '.[0] | "\(.databaseId) \(.status)-\(.conclusion)-\(.attempt)"' 2>/dev/null)" || true
+    case "${state:-}" in
+      completed-success-*) echo "==> Release ${tag} is complete."; return 0 ;;
+      completed-*-1) echo "==> The release build failed; trying it once more..."; gh run rerun "$run" --failed --repo "$CUSTOM_REPO_SLUG" || return 1 ;;
+      completed-*) return 1 ;;
+    esac
+    sleep 30
+  done
+  return 1
+}
+
 deploy_app() {
-  local app="$1" version="$2" sha tag app_parent app_name host
+  local app="$1" version="$2" zip_dir="" sha tag app_parent app_name host
   sha="$(git rev-parse --verify "${version##*custom.}^{commit}")"
   tag="v${version/+custom./-custom.}"
   app_parent="$(dirname "$app")"
@@ -245,7 +289,15 @@ deploy_app() {
   if ! git rev-parse -q --verify "refs/tags/${tag}" >/dev/null; then
     git tag "$tag" "$sha"
   fi
+  zip_dir="$(mktemp -d "${TMPDIR:-/tmp}/orca-custom-release.XXXXXX")"
+  make_release_zip "$app" "$zip_dir" || rm -f "$zip_dir/orca-yohangwak-mac-arm64.zip"
   git push "$CUSTOM_REMOTE" "refs/tags/${tag}"
+  if [[ -f "$zip_dir/orca-yohangwak-mac-arm64.zip" ]] && publish_mac_zip "$tag" "$zip_dir/orca-yohangwak-mac-arm64.zip"; then
+    echo "==> Other Macs can update to ${tag} now."
+  else
+    echo "WARN: could not publish this Mac's app; other Macs wait for the CI build." >&2
+  fi
+  rm -rf "$zip_dir"
 
   # Fallback dispatch if GitHub Actions did not trigger automatically on tag push.
   if command -v gh >/dev/null 2>&1; then
@@ -294,6 +346,7 @@ if [[ "$DEPLOY_INSTALLED" -eq 1 ]]; then
   deploy_app "$TARGET_APP" "$WANTED_VER"
   rm -f "$DEPLOY_MARKER"
   echo "DONE: deployed ${WANTED_VER}"
+  finish_release_run "v${WANTED_VER/+custom./-custom.}" || echo "WARN: the release build did not finish; Windows keeps its version." >&2
   exit 0
 fi
 
@@ -530,7 +583,9 @@ elif [[ "$INSTALL_STAGED" -eq 1 ]]; then
 else
   if [[ "$PREPARE" -eq 1 ]]; then
     INSTALLED_BASE="$(app_version "$TARGET_APP")"
-    [[ "${INSTALLED_BASE%%+*}" != "$BASE_VER" ]] || exit 0
+    INSTALLED_BASE="${INSTALLED_BASE%%+*}"
+    # Without GitHub the newest known tag can be older than the installed app.
+    [[ "$(printf '%s\n' "$INSTALLED_BASE" "$BASE_VER" | sort -V | tail -n 1)" != "$INSTALLED_BASE" ]] || exit 0
     if is_ready || lock_owner >/dev/null; then
       exit 0
     fi
