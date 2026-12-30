@@ -1815,13 +1815,9 @@
     "newWorktreeModalDrawers": {
       "runOn": "Run on",
       "addProject": "Add project…",
-      "searchHosts": "Search hosts",
       "recentProjects": "Recent",
       "allProjects": "Projects",
       "folderProjects": "Folders"
-    },
-    "pickerListDrawer": {
-      "noMatches": "No matches"
     },
     "newWorktreeProjectTargetFields": {
       "selectProject": "Select a project"

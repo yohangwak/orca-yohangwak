@@ -74,7 +74,6 @@ export function NewWorktreeModalDrawers(props: {
         visible={props.visible && props.drawerView === 'runTarget'}
         title={t('components.newWorktreeModalDrawers.runOn', 'Run on')}
         items={props.runTargetPickerItems}
-        searchPlaceholder={t('components.newWorktreeModalDrawers.searchHosts', 'Search hosts')}
         selectedId={props.selectedRepo ? getRepoExecutionHostId(props.selectedRepo) : ''}
         onSelect={(item) => (props.onRunTargetChange ?? props.onRepoChange)(item.repo)}
         onClose={props.onTransitionToForm}

@@ -5,10 +5,7 @@ import {
 } from '../../../../../src/shared/execution-host/execution-host'
 import { getProjectIdentityKey } from '../../../../../src/shared/project/host-setup/project-host-setup-projection'
 import { compareRecentRank } from '../../../../../src/shared/sidebar-list/sections/project-section-order'
-import type {
-  PickerListItem,
-  PickerListSection
-} from '../../../components/sheets/picker-list-entries'
+import type { LauncherListSection } from '../../launcher/LauncherListPicker'
 import { getCheckoutOptionId, type getNewWorkspaceRunTarget } from './new-workspace-project-targets'
 
 /** Below this count a project list is scannable without section headers; matches desktop ProjectCombobox. */
@@ -95,14 +92,14 @@ export function orderNewWorkspaceProjectsByIds<TOption extends { id: string }>(
 
 /** Splits long project lists into Recent (up to 3), Projects, and Folders; below threshold stays flat. */
 export function buildNewWorkspaceProjectSections<
-  TProject extends PickerListItem,
-  TGroup extends PickerListItem
+  TProject extends { id: string },
+  TGroup extends { id: string }
 >(input: {
   projectItems: readonly TProject[]
   groupItems: readonly TGroup[]
   recentProjectIds: readonly string[]
   labels: { recent: string; projects: string; folders: string }
-}): PickerListSection<TProject | TGroup>[] | undefined {
+}): LauncherListSection<TProject | TGroup>[] | undefined {
   if (input.projectItems.length + input.groupItems.length < PROJECT_PICKER_SECTION_THRESHOLD) {
     return undefined
   }
@@ -120,7 +117,7 @@ export function buildNewWorkspaceProjectSections<
     }
   }
   const remainingProjects = input.projectItems.filter((item) => !recentIds.has(item.id))
-  const sections: PickerListSection<TProject | TGroup>[] = [
+  const sections: LauncherListSection<TProject | TGroup>[] = [
     { id: 'recent', title: input.labels.recent, items: recent },
     { id: 'projects', title: input.labels.projects, items: remainingProjects },
     { id: 'folders', title: input.labels.folders, items: input.groupItems }

@@ -8,8 +8,6 @@ import { BottomDrawer } from '../bottom-drawer/BottomDrawer'
 import { BOTTOM_DRAWER_HIDE_DURATION_MS } from '../bottom-drawer/bottom-drawer-constants'
 import { LIST_LEADING_INSET, LIST_ROW_PADDING, ListRow } from '../list/ListGroup'
 import { SheetHeader } from '../nav-bar/SheetHeader'
-import type { PickerListSection } from './picker-list-entries'
-import { usePickerListSearch } from './use-picker-list-search'
 
 type PickerListItem = { id: string; label: string; detail?: string }
 
@@ -21,10 +19,6 @@ type Props<T extends PickerListItem> = {
   onSelect: (item: T) => void
   onClose: () => void
   renderIcon?: (item: T) => ReactNode
-  /** Shows a search field and compact scrollable viewport once the list reaches PICKER_SEARCH_MIN_ITEMS. */
-  searchPlaceholder?: string
-  /** Optional grouped view when the search query is empty; falls back to flat ranked results while searching. */
-  sections?: readonly PickerListSection<T>[]
   /** Richer content under a row's label, such as an account's usage. */
   renderDetail?: (item: T) => ReactNode
   /** A muted line under the list that says what a pick changes. */
@@ -41,8 +35,6 @@ export function PickerListDrawer<T extends PickerListItem>({
   onSelect,
   onClose,
   renderIcon,
-  searchPlaceholder,
-  sections,
   renderDetail,
   footnote,
   accessibilityLabelFor
@@ -52,13 +44,6 @@ export function PickerListDrawer<T extends PickerListItem>({
   const [closing, setClosing] = useState(false)
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const drawerVisible = visible && !closing
-  const search = usePickerListSearch({
-    visible,
-    items,
-    searchPlaceholder,
-    sections,
-    ItemSeparator: renderIcon ? PickerIconSeparator : PickerSeparator
-  })
 
   useEffect(() => {
     if (visible) {
@@ -102,19 +87,16 @@ export function PickerListDrawer<T extends PickerListItem>({
       <View style={styles.header}>
         <SheetHeader title={title} />
       </View>
-      {search.field}
       <FlatList
-        ref={search.listRef}
-        data={search.entries}
+        data={items}
         extraData={colorScheme}
-        keyExtractor={(entry) => entry.key}
-        style={search.searchable ? search.compactListStyle : styles.group}
-        contentContainerStyle={search.entries.length === 0 ? styles.emptyContent : undefined}
+        keyExtractor={(item) => item.id}
+        style={styles.group}
+        contentContainerStyle={items.length === 0 ? styles.emptyContent : undefined}
         keyboardShouldPersistTaps="handled"
-        keyboardDismissMode={search.searchable ? 'on-drag' : undefined}
         nestedScrollEnabled
-        ListEmptyComponent={search.noMatches}
-        renderItem={search.renderEntry(({ item }) => (
+        ItemSeparatorComponent={renderIcon ? PickerIconSeparator : PickerSeparator}
+        renderItem={({ item }) => (
           <ListRow
             title={item.label}
             subtitle={item.detail || undefined}
@@ -124,7 +106,7 @@ export function PickerListDrawer<T extends PickerListItem>({
             selected={item.id === selectedId}
             onPress={() => closeThenSelect(item)}
           />
-        ))}
+        )}
       />
       {footnote ? <Text style={styles.footnote}>{footnote}</Text> : null}
     </BottomDrawer>
@@ -143,17 +125,14 @@ function PickerIconSeparator() {
 
 const stylesSheet = themedStyleSheet((colors) => ({
   header: {
-    marginTop: -spacing.xs,
-    flexShrink: 0
+    marginTop: -spacing.xs
   },
   group: {
     backgroundColor: colors.sheetGroup,
     borderRadius: radii.surface,
     overflow: 'hidden',
     maxHeight: 460,
-    flexGrow: 0,
-    flexShrink: 1,
-    minHeight: 0
+    flexGrow: 0
   },
   footnote: {
     ...type.footnote,

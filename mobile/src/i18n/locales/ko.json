@@ -2250,14 +2250,9 @@
     "newWorktreeModalDrawers": {
       "runOn": "실행 위치",
       "addProject": "프로젝트 추가…",
-      "searchProjects": "프로젝트 검색",
-      "searchHosts": "호스트 검색",
       "recentProjects": "최근",
       "allProjects": "프로젝트",
       "folderProjects": "폴더"
-    },
-    "pickerListDrawer": {
-      "noMatches": "일치하는 항목 없음"
     },
     "newWorktreeProjectTargetFields": {
       "selectProject": "프로젝트 선택"

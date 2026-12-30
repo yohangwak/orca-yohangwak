@@ -6,7 +6,7 @@ import { spacing } from '../../theme/mobile-theme'
 import { useMobileColors } from '../../theme/use-mobile-color-scheme'
 import { LauncherSearchSheet, type LauncherSheetItem } from './LauncherSearchSheet'
 
-type LauncherListSection<Item> = {
+export type LauncherListSection<Item> = {
   id: string
   title: string
   items: readonly Item[]
