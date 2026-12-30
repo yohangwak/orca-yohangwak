@@ -59,9 +59,9 @@ function AgentWorkingPulseDot({
   )
 }
 
-/** The one agent "working" mark: an arc over a faint track, rotated on the compositor (CSS) so it
- *  costs no JS input-thread work, or braille dots with "New agent loader" on (a pulsing dot when too
- *  small for them). Callers pick the diameter (or omit it to size via className). */
+/** The one agent "working" mark: braille dots (a pulsing dot when too small for them), or with "New
+ *  agent loader" off an arc over a faint track. Both animate on the compositor (CSS), so they cost no
+ *  JS input-thread work. Callers pick the diameter (or omit it to size via className). */
 export const AgentWorkingSpinner = React.memo(function AgentWorkingSpinner({
   size,
   className,
