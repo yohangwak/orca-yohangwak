@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { Alert, Pressable, ScrollView, Text, View, type TextInputInstance } from 'react-native'
 import { useClipboardReader, useClipboardWriter } from '../../../platform/clipboard/clipboard'
 import { triggerSelection } from '../../../platform/haptics/haptics'
@@ -12,8 +12,25 @@ import {
 import { useMobileQuickPrompts } from './mobile-quick-prompts-context'
 
 const SAME_CHIP_COOLDOWN_MS = 1500
-const ANY_SEND_COOLDOWN_MS = 500
 const CONFIRM_ALERT_DEBOUNCE_MS = 800
+
+function addToIdSet(prev: ReadonlySet<string>, id: string): ReadonlySet<string> {
+  if (prev.has(id)) {
+    return prev
+  }
+  const next = new Set(prev)
+  next.add(id)
+  return next
+}
+
+function removeFromIdSet(prev: ReadonlySet<string>, id: string): ReadonlySet<string> {
+  if (!prev.has(id)) {
+    return prev
+  }
+  const next = new Set(prev)
+  next.delete(id)
+  return next
+}
 
 function appendDraftText(current: string, insertion: string): string {
   if (!current.trim()) {
@@ -61,91 +78,158 @@ export function MobileNativeChatQuickPromptsBar({
   const colors = useMobileColors()
   const clipboardReader = useClipboardReader()
   const clipboardWriter = useClipboardWriter()
-  const sendingIdRef = useRef<string | null>(null)
-  const lastSendRef = useRef<{ id: string; at: number; notified: boolean } | null>(null)
+  const inFlightIdsRef = useRef<Set<string>>(new Set())
+  const recentSendsRef = useRef<Map<string, { at: number; notified: boolean }>>(new Map())
   const lastConfirmAlertRef = useRef<{ id: string; at: number } | null>(null)
-  const cooldownTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const cooldownTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map())
+  const sendQueueRef = useRef<Promise<void>>(Promise.resolve())
+  const valueRef = useRef(value)
+  const onChangeTextRef = useRef(onChangeText)
   const mountedRef = useRef(true)
-  const [sendingId, setSendingId] = useState<string | null>(null)
-  const [cooldownChipId, setCooldownChipId] = useState<string | null>(null)
+  const [sendingIds, setSendingIds] = useState<ReadonlySet<string>>(() => new Set())
+  const [cooldownChipIds, setCooldownChipIds] = useState<ReadonlySet<string>>(() => new Set())
+
+  useLayoutEffect(() => {
+    valueRef.current = value
+    onChangeTextRef.current = onChangeText
+  }, [onChangeText, value])
 
   useEffect(() => {
     mountedRef.current = true
+    const cooldownTimers = cooldownTimersRef.current
     return () => {
       mountedRef.current = false
-      if (cooldownTimerRef.current) {
-        clearTimeout(cooldownTimerRef.current)
-        cooldownTimerRef.current = null
+      for (const timer of cooldownTimers.values()) {
+        clearTimeout(timer)
       }
+      cooldownTimers.clear()
     }
   }, [])
 
   const isBlockedByCooldown = useCallback(
     (item: MobileQuickPromptItem): boolean => {
-      const last = lastSendRef.current
-      if (!last) {
+      const recent = recentSendsRef.current.get(item.id)
+      if (!recent) {
         return false
       }
-      const elapsed = Date.now() - last.at
-      if (last.id === item.id && elapsed < SAME_CHIP_COOLDOWN_MS) {
-        if (!last.notified) {
-          last.notified = true
+      const elapsed = Date.now() - recent.at
+      if (elapsed < SAME_CHIP_COOLDOWN_MS) {
+        if (!recent.notified) {
+          recent.notified = true
           data?.onToast(`Already sent: ${item.label}`, 1200)
         }
         return true
       }
-      return last.id !== item.id && elapsed < ANY_SEND_COOLDOWN_MS
+      recentSendsRef.current.delete(item.id)
+      return false
     },
     [data]
   )
 
   const markSendAccepted = useCallback((itemId: string) => {
-    lastSendRef.current = { id: itemId, at: Date.now(), notified: false }
+    const sentAt = Date.now()
+    recentSendsRef.current.set(itemId, { at: sentAt, notified: false })
     if (!mountedRef.current) {
       return
     }
-    setCooldownChipId(itemId)
-    if (cooldownTimerRef.current) {
-      clearTimeout(cooldownTimerRef.current)
+    setCooldownChipIds((prev) => addToIdSet(prev, itemId))
+    const prevTimer = cooldownTimersRef.current.get(itemId)
+    if (prevTimer) {
+      clearTimeout(prevTimer)
     }
-    cooldownTimerRef.current = setTimeout(() => {
-      cooldownTimerRef.current = null
+    const timer = setTimeout(() => {
+      cooldownTimersRef.current.delete(itemId)
+      const entry = recentSendsRef.current.get(itemId)
+      if (entry && entry.at === sentAt) {
+        recentSendsRef.current.delete(itemId)
+      }
       if (mountedRef.current) {
-        setCooldownChipId((prev) => (prev === itemId ? null : prev))
+        setCooldownChipIds((prev) => removeFromIdSet(prev, itemId))
       }
     }, SAME_CHIP_COOLDOWN_MS)
+    cooldownTimersRef.current.set(itemId, timer)
   }, [])
 
-  const dispatchSend = useCallback(
-    async (item: MobileQuickPromptItem, rendered: string, alreadyLocked: boolean) => {
-      if (!alreadyLocked) {
-        if (sendingIdRef.current !== null || isBlockedByCooldown(item)) {
-          return
-        }
-        sendingIdRef.current = item.id
-        if (mountedRef.current) {
-          setSendingId(item.id)
+  const enqueueSend = useCallback(
+    (
+      item: MobileQuickPromptItem,
+      sendAtTap: (text: string) => Promise<boolean>,
+      resolveRendered: () => string | Promise<string>
+    ) => {
+      const run = async (): Promise<void> => {
+        try {
+          if (!mountedRef.current) {
+            return
+          }
+          const rendered = await resolveRendered()
+          if (!mountedRef.current || !rendered.trim()) {
+            return
+          }
+          const accepted = await sendAtTap(rendered)
+          if (accepted) {
+            markSendAccepted(item.id)
+            return
+          }
+          if (!mountedRef.current) {
+            return
+          }
+          const nextValue = appendDraftText(valueRef.current, rendered)
+          valueRef.current = nextValue
+          onChangeTextRef.current(nextValue)
+          fieldRef.current?.focus()
+        } catch {
+          // Send failures are surfaced by onSend's own error reporter.
+        } finally {
+          inFlightIdsRef.current.delete(item.id)
+          if (mountedRef.current) {
+            setSendingIds((prev) => removeFromIdSet(prev, item.id))
+          }
         }
       }
-      try {
-        triggerSelection()
-        const accepted = await onSend(rendered)
-        if (accepted) {
-          markSendAccepted(item.id)
-          return
-        }
-        onChangeText(appendDraftText(value, rendered))
-        fieldRef.current?.focus()
-      } finally {
-        if (sendingIdRef.current === item.id) {
-          sendingIdRef.current = null
-        }
-        if (mountedRef.current) {
-          setSendingId((prev) => (prev === item.id ? null : prev))
-        }
-      }
+      sendQueueRef.current = sendQueueRef.current.then(run, run)
     },
-    [fieldRef, isBlockedByCooldown, markSendAccepted, onChangeText, onSend, value]
+    [fieldRef, markSendAccepted]
+  )
+
+  const dispatchConfirmedSend = useCallback(
+    (
+      item: MobileQuickPromptItem,
+      sendAtTap: (text: string) => Promise<boolean>,
+      rendered: string
+    ) => {
+      if (inFlightIdsRef.current.has(item.id) || isBlockedByCooldown(item)) {
+        return
+      }
+      inFlightIdsRef.current.add(item.id)
+      if (mountedRef.current) {
+        setSendingIds((prev) => addToIdSet(prev, item.id))
+      }
+      triggerSelection()
+      enqueueSend(item, sendAtTap, () => rendered)
+    },
+    [enqueueSend, isBlockedByCooldown]
+  )
+
+  const renderPromptText = useCallback(
+    async (item: MobileQuickPromptItem): Promise<string> => {
+      if (!data) {
+        return ''
+      }
+      let clipboard = ''
+      if (item.text.includes('{{clipboard}}')) {
+        try {
+          clipboard = (await clipboardReader.readText()) ?? ''
+        } catch {
+          clipboard = ''
+        }
+      }
+      return renderMobileQuickPromptTemplate(item.text, {
+        branch: data.branch,
+        workspace: data.workspaceName,
+        clipboard
+      })
+    },
+    [clipboardReader, data]
   )
 
   const runPrompt = useCallback(
@@ -155,96 +239,96 @@ export function MobileNativeChatQuickPromptsBar({
       }
       const willSend = !forceInsert && item.mode === 'send' && !data.composeOnlyMode && canSend
       if (willSend) {
-        if (sendingIdRef.current !== null || isBlockedByCooldown(item)) {
+        if (inFlightIdsRef.current.has(item.id) || isBlockedByCooldown(item)) {
           return
         }
-        sendingIdRef.current = item.id
-        if (!item.confirm && mountedRef.current) {
-          setSendingId(item.id)
-        }
-      }
-
-      let handedOffLock = false
-      try {
-        let clipboard = ''
-        if (item.text.includes('{{clipboard}}')) {
-          try {
-            clipboard = (await clipboardReader.readText()) ?? ''
-          } catch {
-            clipboard = ''
-          }
-        }
-        const rendered = renderMobileQuickPromptTemplate(item.text, {
-          branch: data.branch,
-          workspace: data.workspaceName,
-          clipboard
-        })
-        if (!rendered.trim()) {
-          return
-        }
-
-        if (!forceInsert && item.mode === 'copy') {
-          triggerSelection()
-          try {
-            await clipboardWriter.writeText(rendered)
-            data.onToast(`Copied: ${item.label}`, 1600)
-          } catch {
-            data.onToast('Could not copy prompt', 2000)
-          }
-          return
-        }
-
-        if (willSend) {
-          if (item.confirm) {
-            if (sendingIdRef.current === item.id) {
-              sendingIdRef.current = null
-            }
-            const now = Date.now()
-            const lastAlert = lastConfirmAlertRef.current
-            if (
-              lastAlert &&
-              lastAlert.id === item.id &&
-              now - lastAlert.at < CONFIRM_ALERT_DEBOUNCE_MS
-            ) {
+        const sendAtTap = onSend
+        if (!item.confirm) {
+          if (!item.text.includes('{{clipboard}}')) {
+            const rendered = renderMobileQuickPromptTemplate(item.text, {
+              branch: data.branch,
+              workspace: data.workspaceName,
+              clipboard: ''
+            })
+            if (!rendered.trim()) {
               return
             }
-            lastConfirmAlertRef.current = { id: item.id, at: now }
-            const preview = rendered.length > 140 ? `${rendered.slice(0, 140)}…` : rendered
-            Alert.alert(item.label, preview, [
-              { text: 'Cancel', style: 'cancel' },
-              { text: 'Send', onPress: () => void dispatchSend(item, rendered, false) }
-            ])
+            inFlightIdsRef.current.add(item.id)
+            if (mountedRef.current) {
+              setSendingIds((prev) => addToIdSet(prev, item.id))
+            }
+            triggerSelection()
+            enqueueSend(item, sendAtTap, () => rendered)
             return
           }
-          handedOffLock = true
-          await dispatchSend(item, rendered, true)
+          inFlightIdsRef.current.add(item.id)
+          if (mountedRef.current) {
+            setSendingIds((prev) => addToIdSet(prev, item.id))
+          }
+          triggerSelection()
+          enqueueSend(item, sendAtTap, () => renderPromptText(item))
           return
         }
 
-        triggerSelection()
-        onChangeText(appendDraftText(value, rendered))
-        fieldRef.current?.focus()
-      } finally {
-        if (willSend && !handedOffLock) {
-          if (sendingIdRef.current === item.id) {
-            sendingIdRef.current = null
+        inFlightIdsRef.current.add(item.id)
+        try {
+          const rendered = await renderPromptText(item)
+          if (!rendered.trim()) {
+            return
           }
-          if (mountedRef.current) {
-            setSendingId((prev) => (prev === item.id ? null : prev))
+          const now = Date.now()
+          const lastAlert = lastConfirmAlertRef.current
+          if (
+            lastAlert &&
+            lastAlert.id === item.id &&
+            now - lastAlert.at < CONFIRM_ALERT_DEBOUNCE_MS
+          ) {
+            return
           }
+          lastConfirmAlertRef.current = { id: item.id, at: now }
+          const preview = rendered.length > 140 ? `${rendered.slice(0, 140)}…` : rendered
+          Alert.alert(item.label, preview, [
+            { text: 'Cancel', style: 'cancel' },
+            { text: 'Send', onPress: () => dispatchConfirmedSend(item, sendAtTap, rendered) }
+          ])
+        } finally {
+          inFlightIdsRef.current.delete(item.id)
         }
+        return
       }
+
+      const rendered = await renderPromptText(item)
+      if (!rendered.trim()) {
+        return
+      }
+
+      if (!forceInsert && item.mode === 'copy') {
+        triggerSelection()
+        try {
+          await clipboardWriter.writeText(rendered)
+          data.onToast(`Copied: ${item.label}`, 1600)
+        } catch {
+          data.onToast('Could not copy prompt', 2000)
+        }
+        return
+      }
+
+      triggerSelection()
+      const nextValue = appendDraftText(valueRef.current, rendered)
+      valueRef.current = nextValue
+      onChangeTextRef.current(nextValue)
+      fieldRef.current?.focus()
     },
     [
       canSend,
-      clipboardReader,
       clipboardWriter,
       data,
-      dispatchSend,
+      dispatchConfirmedSend,
+      enqueueSend,
       fieldRef,
       isBlockedByCooldown,
-      onChangeText,
-      value
+      onSend,
+      renderPromptText
     ]
   )
 
@@ -262,14 +346,8 @@ export function MobileNativeChatQuickPromptsBar({
       >
         {data.prompts.map((item) => {
           const accent = resolveToneAccent(item.tone, colors)
-          const isSending = sendingId === item.id
-          const isOtherBusy =
-            sendingId !== null &&
-            !isSending &&
-            item.mode === 'send' &&
-            !data.composeOnlyMode &&
-            canSend
-          const isCoolingDown = !isSending && cooldownChipId === item.id
+          const isSending = sendingIds.has(item.id)
+          const isCoolingDown = !isSending && cooldownChipIds.has(item.id)
           return (
             <Pressable
               key={item.id}
@@ -282,9 +360,8 @@ export function MobileNativeChatQuickPromptsBar({
                 styles.chip,
                 accent ? { borderColor: accent } : null,
                 isSending && styles.chipSending,
-                isOtherBusy && styles.chipBusyOther,
                 isCoolingDown && styles.chipCooldown,
-                pressed && !isSending && !isOtherBusy && pressedStyle
+                pressed && !isSending && !isCoolingDown && pressedStyle
               ]}
             >
               {item.icon ? <Text style={styles.icon}>{item.icon}</Text> : null}
@@ -323,9 +400,6 @@ const stylesSheet = themedStyleSheet((colors) => ({
   },
   chipSending: {
     opacity: 0.45
-  },
-  chipBusyOther: {
-    opacity: 0.72
   },
   chipCooldown: {
     opacity: 0.65
