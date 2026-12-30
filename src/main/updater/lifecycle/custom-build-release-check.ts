@@ -3,8 +3,8 @@ import { homedir } from 'node:os'
 import { basename, join, win32 as win32Path } from 'node:path'
 
 const UPSTREAM_RELEASES_API = 'https://api.github.com/repos/stablyai/orca/releases?per_page=15'
-const CUSTOM_RELEASE_LATEST_API =
-  'https://api.github.com/repos/yohangwak/orca-yohangwak/releases/latest'
+const CUSTOM_RELEASES_API =
+  'https://api.github.com/repos/yohangwak/orca-yohangwak/releases?per_page=10'
 export const CUSTOM_RELEASES_PAGE = 'https://github.com/yohangwak/orca-yohangwak/releases/latest'
 const CUSTOM_FETCH_TIMEOUT_MS = 8_000
 const CUSTOM_MAC_ASSET_NAME = 'orca-yohangwak-mac-arm64.zip'
@@ -29,6 +29,8 @@ const PROGRESS_STAGES: readonly (readonly [string, number, string])[] = [
 
 export type CustomReleaseCheck = {
   available: boolean
+  /** Released, but its download for this computer is still being built. */
+  building?: boolean
   version?: string
   tagName?: string
   releaseUrl?: string
@@ -38,6 +40,7 @@ export type CustomReleaseCheck = {
 
 type GitHubReleaseAsset = {
   name?: string
+  state?: string
   browser_download_url?: string
 }
 
@@ -174,7 +177,10 @@ export function selectPlatformReleaseAsset(
     return null
   }
   const found = assets.find(
-    (a) => a.name === targetName && typeof a.browser_download_url === 'string'
+    (a) =>
+      a.name === targetName &&
+      (a.state ?? 'uploaded') === 'uploaded' &&
+      typeof a.browser_download_url === 'string'
   )
   if (!found?.browser_download_url || !isAllowedCustomAssetUrl(found.browser_download_url)) {
     return null
@@ -209,6 +215,7 @@ async function fetchJsonWithTimeout(url: string): Promise<unknown> {
 }
 
 const SAME_VERSION_PUBLISH_SKEW_MS = 2 * 60 * 1000
+const RELEASE_BUILD_WINDOW_MS = 90 * 60 * 1000
 
 function getLocalExecutableMtimeMs(): number | null {
   try {
@@ -278,7 +285,10 @@ export async function checkLatestCustomTarget(
     return { available: false }
   }
 
-  const latest = (await fetchJsonWithTimeout(CUSTOM_RELEASE_LATEST_API)) as GitHubReleaseEntry
+  const releases = (await fetchJsonWithTimeout(CUSTOM_RELEASES_API)) as GitHubReleaseEntry[]
+  const latest = (Array.isArray(releases) ? releases : [])
+    .filter((r) => !r.draft && !r.prerelease)
+    .sort((a, b) => Date.parse(b.published_at ?? '') - Date.parse(a.published_at ?? ''))[0]
   if (!latest?.tag_name) {
     return { available: false }
   }
@@ -305,9 +315,13 @@ export async function checkLatestCustomTarget(
     process.platform === 'win32' &&
     (getWindowsUpdaterScriptPath() !== null || resolveCustomWindowsInstallDir() !== null)
   const asset = selectPlatformReleaseAsset(latest.assets, { useWindowsPortable })
+  const version = latest.tag_name.replace(/^v/, '').replace(/-custom\./, '+custom.')
+  if (!asset && Date.now() - publishedMs < RELEASE_BUILD_WINDOW_MS) {
+    return { available: false, building: true, version }
+  }
   return {
     available: true,
-    version: latest.tag_name.replace(/^v/, '').replace(/-custom\./, '+custom.'),
+    version,
     tagName: latest.tag_name,
     releaseUrl: latest.html_url || CUSTOM_RELEASES_PAGE,
     assetUrl: asset?.assetUrl,

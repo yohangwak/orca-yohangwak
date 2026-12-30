@@ -21,6 +21,7 @@ import type { UpdateInstallTrigger } from './updater-state'
 
 const CUSTOM_CHECK_INITIAL_DELAY_MS = 60_000
 const CUSTOM_CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000
+const CUSTOM_BUILDING_RETRY_MS = 5 * 60 * 1000
 
 /** Custom local builds (e.g. `1.4.308+custom.<sha>`) never invoke official electron-updater. */
 export function isCustomLocalBuild(
@@ -68,6 +69,16 @@ export class CustomSafeUpdaterSetup extends UpdaterSetup {
     }, CUSTOM_CHECK_INTERVAL_MS)
   }
 
+  private armCustomBuildingRetry(): void {
+    if (this.customInitialTimer) {
+      clearTimeout(this.customInitialTimer)
+    }
+    this.customInitialTimer = setTimeout(() => {
+      this.customInitialTimer = null
+      void this.runCustomCheck(false)
+    }, CUSTOM_BUILDING_RETRY_MS)
+  }
+
   private async runCustomCheck(userInitiated: boolean): Promise<void> {
     if (this.customCheckInFlight || this.customBuildInFlight || this.customStagedReady) {
       return
@@ -84,7 +95,20 @@ export class CustomSafeUpdaterSetup extends UpdaterSetup {
         prepared && (prepared.available || !userInitiated)
           ? prepared
           : await checkLatestCustomTarget(app.getVersion(), hasBuilder)
-      if (result.available && result.version) {
+      if (result.building) {
+        this.armCustomBuildingRetry()
+        if (userInitiated) {
+          this.updater.status.send(
+            {
+              state: 'error',
+              message: `새 버전 ${result.version}을(를) 만드는 중입니다. 15분쯤 걸리며, 다 되면 업데이트 알림이 뜹니다.`,
+              retryable: true,
+              userInitiated: true
+            },
+            { force: true }
+          )
+        }
+      } else if (result.available && result.version) {
         this.customAvailableVersion = result.version
         this.customTagName = result.tagName ?? null
         this.customReleaseUrl = result.releaseUrl || CUSTOM_RELEASES_PAGE
