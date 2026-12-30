@@ -17,9 +17,15 @@ export async function settingsFileEnabled(store: Pick<Store, 'getSettings'>): Pr
     return false
   }
   await loadCachedRolloutConfig()
+  const config = cachedRolloutConfig()
+  const appVersion = getAppEnvironment().getVersion()
+  // Custom builds don't wait for the percentage, but still obey the kill switch.
+  if (/\+custom\./i.test(appVersion) && config?.['settings-file']?.state !== 'off') {
+    return true
+  }
   return resolveRolloutFlag('settings-file', {
-    config: cachedRolloutConfig(),
-    appVersion: getAppEnvironment().getVersion(),
+    config,
+    appVersion,
     installId: store.getSettings().telemetry?.installId ?? null
   })
 }
