@@ -750,6 +750,9 @@ elif [[ "$VERIFY_ONLY" -ne 1 && "$USE_READY" -ne 1 ]]; then
   else
     echo "==> Signing ad-hoc (no local code-signing certificate found)"
     codesign --force --deep --sign - "$OUT_STAGE"
+    if [[ -d "$OUT_STAGE/Contents/Resources/Orca Computer Use.app" ]]; then
+      codesign --force --sign - -r='designated => identifier "com.stablyai.orca.computer-use"' "$OUT_STAGE/Contents/Resources/Orca Computer Use.app"
+    fi
     codesign --force --sign - -r='designated => identifier "com.stablyai.orca"' "$OUT_STAGE"
   fi
   codesign --verify --deep --strict "$OUT_STAGE"
@@ -797,9 +800,16 @@ if [[ "$VERIFY_ONLY" -ne 1 && "$INSTALL_STAGED" -ne 1 ]]; then
     exit 1
   fi
 fi
-if [[ "$DESIGNATED_REQ" != *'identifier "com.stablyai.orca"'* ]]; then
+if [[ "$DESIGNATED_REQ" != *'identifier "com.stablyai.orca"'* || "$DESIGNATED_REQ" == *'cdhash'* ]]; then
   echo "ERROR: Designated requirement mismatch: $DESIGNATED_REQ" >&2
   exit 1
+fi
+if [[ -d "$VERIFY_APP/Contents/Resources/Orca Computer Use.app" ]]; then
+  CU_DESIGNATED_REQ="$(codesign -d -r- "$VERIFY_APP/Contents/Resources/Orca Computer Use.app" 2>&1 || true)"
+  if [[ "$CU_DESIGNATED_REQ" != *'identifier "com.stablyai.orca.computer-use"'* || "$CU_DESIGNATED_REQ" == *'cdhash'* ]]; then
+    echo "ERROR: Computer Use designated requirement mismatch: $CU_DESIGNATED_REQ" >&2
+    exit 1
+  fi
 fi
 
 codesign --verify --deep --strict "$VERIFY_APP"
