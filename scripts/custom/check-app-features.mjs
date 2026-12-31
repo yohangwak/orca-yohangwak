@@ -1,5 +1,6 @@
 // Usage: check-app-features.mjs <app bundle>
 // The bundler drops code no screen reaches, so a feature's own text missing here means it is unplugged.
+import { spawnSync } from 'node:child_process'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { brotliDecompressSync } from 'node:zlib'
@@ -13,7 +14,6 @@ const DESKTOP = {
   '커스텀 업데이트 버튼': '--use-prepared'
 }
 const PHONE = {
-  '폰 프로젝트 검색 (#47694)': 'components.pickerListDrawer.noMatches',
   '폰 최근 프로젝트 (#47695)': 'components.newWorktreeModalDrawers.recentProjects',
   '폰 빠른 프롬프트': 'native-chat-quick-prompts-bar',
   '폰 빠른 프롬프트 불러오기': 'settings.getQuickPrompts'
@@ -40,7 +40,13 @@ const desktop = Buffer.concat([
 const missing = [
   ...Object.entries(DESKTOP).filter(([, text]) => !desktop.includes(text)),
   ...Object.entries(PHONE).filter(([, text]) => !phone.includes(text))
-].map(([feature]) => feature)
+]
+  // Gone from the source too: removed on purpose, not dropped by the bundler.
+  .filter(
+    ([, text]) =>
+      spawnSync('git', ['grep', '-qF', '-e', text, '--', 'src', 'mobile/src']).status !== 1
+  )
+  .map(([feature]) => feature)
 if (missing.length > 0) {
   console.error(`ERROR: 완성된 앱에 빠진 기능: ${missing.join(', ')}`)
   process.exit(1)

@@ -17,7 +17,6 @@ FEATURE_HOOKS = {
     '선택 글 복사 버튼 (#48582)': ['<SelectionCopyButton'],
     '나눈 창 X 로 닫기 (#49250)': [r'aria-label=\{closeLabel\}'],
     '빈 설정 카드 숨김 (#39239)': [r'!isSetupScriptPromptActionable\('],
-    '폰 프로젝트 검색 (#47694)': [r'= usePickerListSearch\('],
     '폰 최근 프로젝트 (#47695)': [r'= useNewWorkspaceProjectPicker\('],
     '폰 상단 프로젝트 이름 (#47675)': [r'\$\{project\} · \$\{workspace\}'],
     '지금 보는 채팅 (#64859)': [r'resolveActiveAgent: ', r"from '.*/plugin-active-agent-projection'"],
@@ -143,7 +142,11 @@ def lost_features(before_head: str, target: str) -> list[str]:
     old_base = git('merge-base', before_head, target).strip()
     tree = git('write-tree').strip()
     note_rewritten_code(old_base, before_head, target, tree)
-    problems = unhooked_features(tree)
+    # Already gone before the merge: we removed it on purpose.
+    removed = unhooked_features(before_head)
+    if removed:
+        print(f'note: no longer on my-orca, drop from FEATURE_HOOKS: {" / ".join(removed)}')
+    problems = [problem for problem in unhooked_features(tree) if problem not in removed]
     was, now = test_counts(old_base, before_head), test_counts(target, tree)
     if now['cases'] < was['cases'] or now['expects'] < was['expects']:
         problems.append(f"커스텀 테스트 {was['cases']}개/확인 {was['expects']}개 → {now['cases']}개/{now['expects']}개")
