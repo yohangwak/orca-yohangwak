@@ -7,13 +7,15 @@ import {
 } from '../../../../shared/project-order-file/canonical-project-order'
 import { isWebClientLocation } from '@/app-shell/platform/web-client-location'
 import { getRepoRowIdentity } from './repo-host-identity'
-import { splitRepoReorderByHost, type RepoReorderHostGroup } from './repo-reorder-host-split'
+import { splitRepoReorderByHost } from './repo-reorder-host-split'
 import {
   applyRepoOrderPreservingCurrentRef,
   captureBaseRepoOrderIdentities,
   restoreBaseRepoOrder
 } from './repo-base-order'
 import type { RepoSlice } from './repo-state'
+
+type RepoReorderHostGroup = ReturnType<typeof splitRepoReorderByHost>[number]
 
 function resolveVisibleReposForFileOrder(
   nextRepos: readonly Repo[],

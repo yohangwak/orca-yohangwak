@@ -149,9 +149,9 @@ export function HostScreenOverlays({
               routeHost={actionServer.routeHost ?? undefined}
               computer={computer}
               onCancel={confirmOnly ? closeActionSheet : () => state.setConfirmDelete(null)}
-              onDelete={() => {
+              onDelete={(force) => {
                 if (state.confirmDelete) {
-                  void actions.handleDeleteWorktree(state.confirmDelete)
+                  void actions.handleDeleteWorktree(state.confirmDelete, force)
                 }
                 state.setConfirmDelete(null)
                 state.setActionTarget(null)
@@ -177,6 +177,7 @@ export function HostScreenOverlays({
             handToBot.sheet(actionTarget, closeActionSheet)
           ) : handOffChoices ? (
             <ActionSheetContent
+              key="handOff"
               title={t('hostScreen.hostScreenOverlays.handOff', 'Hand off')}
               actions={handOffChoices.map((choice) => ({
                 ...choice,
@@ -290,6 +291,7 @@ export function HostScreenOverlays({
         hostId={hostId}
         hostLabelById={state.hostLabelById}
         existingWorktrees={catalog.launcherWorktrees}
+        existingWorktreesLoading={catalog.launcherWorktreesLoading}
         projectActivity={displayWorktrees}
         // Use the platform opener: React Native Linking.openURL resolves without opening anything inside the shell’s WebView.
         openExternalUrl={openExternalLink}

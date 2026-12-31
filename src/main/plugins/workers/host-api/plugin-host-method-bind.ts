@@ -15,7 +15,7 @@ export type PluginHostMethodContext = {
   grantedCapabilities: readonly PluginCapabilityKind[]
 }
 
-export type PreparedPluginHostCall =
+type PreparedPluginHostCall =
   | { ok: false; issue: string }
   | {
       ok: true

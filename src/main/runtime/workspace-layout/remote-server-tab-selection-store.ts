@@ -88,6 +88,10 @@ export class RemoteServerTabSelectionStore {
     })
   }
 
+  flushPending(): Promise<void> {
+    return this.file.flushPending()
+  }
+
   ready(): Promise<void> {
     return this.file.ready()
   }

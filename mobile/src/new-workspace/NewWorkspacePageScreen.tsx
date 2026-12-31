@@ -42,7 +42,7 @@ export function NewWorkspaceLauncher({
   const worktrees = useHostWorktreeRows(client, connected, hostId)
   const serverWorktrees = useHostServerWorktreeRows(client, connected, hostId, hostCapabilities)
   const projectActivity = useMemo(
-    () => [...worktrees, ...serverWorktrees],
+    () => (worktrees ? [...worktrees, ...serverWorktrees] : serverWorktrees),
     [serverWorktrees, worktrees]
   )
   const hostLabelById = useHostLabelById(client, connected, hostId)
@@ -56,6 +56,7 @@ export function NewWorkspaceLauncher({
       hostId={hostId}
       hostLabelById={hostLabelById}
       existingWorktrees={worktrees}
+      existingWorktreesLoading={worktrees === undefined}
       projectActivity={projectActivity}
       openExternalUrl={openExternalLink}
       onCreated={(worktreeId, name, warning, executionHost) =>

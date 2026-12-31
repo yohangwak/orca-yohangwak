@@ -14,7 +14,7 @@ type TerminalSurfacing = Pick<
   'surfaceOwner' | 'wslUserAct' | 'terminalImageViewerSupported' | 'signal'
 >
 
-export type WorktreeProvisionTerminalOptions = TerminalSurfacing & {
+type WorktreeProvisionTerminalOptions = TerminalSurfacing & {
   /** The pane main already wrote: the terminal starts in it. */
   tabId?: string
   leafId?: string
