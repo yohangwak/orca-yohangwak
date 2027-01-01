@@ -7,7 +7,7 @@ import {
   useState,
   type ReactNode
 } from 'react'
-import { StyleSheet, View, type ViewStyle } from 'react-native'
+import { StyleSheet, View } from 'react-native'
 import { Navigator, usePathname } from 'expo-router'
 import { useMobileTranslation } from '../i18n/use-mobile-translation'
 import { themedStyleSheet, useThemedStyles } from '../theme/themed-styles'
@@ -227,12 +227,6 @@ function StackScreen({
   })
   const left = useCallback(() => leavingRef.current, [])
   const reportToDocument = useRouteScreenPaintReporter()
-  const screenRef = useRef<HTMLElement | null>(null)
-  useLayoutEffect(() => {
-    if (screenRef.current !== null) {
-      screenRef.current.inert = !visible
-    }
-  }, [visible])
   // Pass the screen's paint on to the document's one report, and learn it here too while the stack waits for it.
   const report = useCallback(() => {
     const cancelDocument = reportToDocument()
@@ -249,18 +243,12 @@ function StackScreen({
     <View
       ref={(view: unknown) => {
         if (view instanceof HTMLElement) {
-          screenRef.current = view
-          view.inert = !visible
           nodes.set(routeKey, view)
         } else {
-          screenRef.current = null
           nodes.delete(routeKey)
         }
       }}
-      aria-hidden={!visible || undefined}
-      accessibilityElementsHidden={!visible}
-      importantForAccessibility={visible ? 'auto' : 'no-hide-descendants'}
-      style={[styles.screen, transparent && styles.transparent, visible ? null : HIDDEN_SCREEN]}
+      style={[styles.screen, transparent && styles.transparent, visible ? null : styles.hidden]}
     >
       <RouteScreenPaintProvider report={report}>
         <BackClaimScopeContext value={routeKey}>
@@ -272,10 +260,6 @@ function StackScreen({
     </View>
   )
 }
-
-// Keep covered screens laid out instead of display:none so VirtualizedList/SectionList frames and scroll position survive Back on iOS WebKit; inert blocks focus and taps without pointer-events:none (see #48210).
-// oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: react-native-web passes CSS visibility through to DOM styles in .web.tsx.
-const HIDDEN_SCREEN = { visibility: 'hidden', opacity: 0 } as ViewStyle
 
 const stylesSheet = themedStyleSheet((colors) => ({
   stack: {
@@ -293,5 +277,8 @@ const stylesSheet = themedStyleSheet((colors) => ({
     ...StyleSheet.absoluteFill,
     // Above the screens even if one ever sets its own z-index.
     zIndex: 1
+  },
+  hidden: {
+    display: 'none'
   }
 }))
