@@ -8,6 +8,7 @@ import {
   textInputOwnsComposition,
   type TextShortcutInput
 } from '#shared/keybindings/text-input-shortcut-policy'
+import { hasDirectZoomInBinding } from '#shared/keybindings/matching'
 import { hasModifier } from '#shared/keybindings/parser'
 import type { KeybindingMatchOptions, KeybindingOverrides } from '#shared/keybindings/types'
 import {
@@ -97,8 +98,12 @@ export function claimChordForPlugin(args: {
   target: Pick<WebContents, 'send'> | null
 }): boolean {
   const { action, input, keybindings, matchOptions, isAutoRepeat, target } = args
-  // Why: main does not know the active workspace, so only global commands are sure to run; on a punctuation key any plugin chord outranks the index jump.
-  const includeWorkspaceCommands = isPunctuationIndexJump(action, input, process.platform)
+  // The renderer decides workspace eligibility for raw keys that a fallback would otherwise take.
+  const includeWorkspaceCommands =
+    isPunctuationIndexJump(action, input, process.platform) ||
+    (action.type === 'zoom' &&
+      action.direction === 'in' &&
+      !hasDirectZoomInBinding(input, process.platform, keybindings))
   // Why: Force Reload must not need the renderer.
   if (action.type === 'forceReload' || textInputOwnsComposition(input)) {
     return false

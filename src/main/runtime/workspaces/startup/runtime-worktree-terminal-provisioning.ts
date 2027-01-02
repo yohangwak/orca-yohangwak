@@ -21,6 +21,7 @@ type WorktreeProvisionTerminalOptions = TerminalSurfacing & {
   cwd?: string
   title?: string
   command?: string
+  userWroteCommand?: true
   env?: Record<string, string>
   activate?: boolean
   keepPaneOnStartFailure?: true
@@ -49,6 +50,7 @@ export type WorktreeTerminalProvisioningHost = SetupAutoCloseHooks & {
 }
 
 export type WorktreeTerminalProvisioningArgs = TerminalSurfacing & {
+  onProvisionedTerminal?: (handle: string) => void
   worktreeSelector: string
   worktreeId: string
   worktreePath: string
@@ -100,7 +102,7 @@ export async function createWorktreeDefaultTabTerminals(
       const command = template.command?.trim()
       const terminal = await host.createTerminal(selector, {
         ...(template.title ? { title: template.title } : {}),
-        ...(command && defaultTabs.runCommands ? { command } : {}),
+        ...(command && defaultTabs.runCommands ? { command, userWroteCommand: true } : {}),
         ...surfacing
       })
       handles.push(terminal.handle)
@@ -160,7 +162,7 @@ async function startDefaultTabsInLayout(
         tabId: tab.tabId,
         leafId: tab.leafId,
         ...(template.title ? { title: template.title } : {}),
-        ...(command && defaultTabs.runCommands ? { command } : {}),
+        ...(command && defaultTabs.runCommands ? { command, userWroteCommand: true } : {}),
         ...surfacing
       })
       handles.push(terminal.handle)
